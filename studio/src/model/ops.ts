@@ -1,5 +1,5 @@
 // Pure, immutable document operations. Every function returns a new Doc; nodes that did not change are reused.
-import type { Doc, GroupNode, Node, TextNode } from './types';
+import type { Doc, GroupNode, Node, Radii, Shadow, TextNode } from './types';
 import { uid } from './types';
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -343,10 +343,28 @@ export function setDocWidth(doc: Doc, width: number): Doc {
   return roundAll({ ...doc, width, height: Math.round(doc.height * s), nodes });
 }
 
-/** Mobile variant: scale to 375 wide, keep fonts readable (>= 13px). */
+/** Scale one layer (and its children) by s around the origin: geometry and every size that draws (type, tracking,
+ *  corners, strokes, shadows, blur), so the result is the same picture, smaller. */
+export function scaleNode(n: Node, s: number): Node {
+  const r2 = (v: number) => Math.round(v * s * 100) / 100;
+  const base = { x: r2(n.x), y: r2(n.y), w: Math.max(0.5, r2(n.w)), h: Math.max(0.5, r2(n.h)) };
+  const shadow = (sh: Shadow | null | undefined) => (sh ? { ...sh, blur: r2(sh.blur), y: r2(sh.y), ...(sh.x != null ? { x: r2(sh.x) } : {}) } : sh);
+  const radii = (rr: Radii | null | undefined) => (rr ? (rr.map(r2) as Radii) : rr);
+  if (n.type === 'group') return { ...n, ...base, children: n.children.map((c) => scaleNode(c, s)) };
+  if (n.type === 'text') {
+    // a hair of slack so the scaled line breaks where the desktop's did (glyph advances do not scale exactly)
+    const slack = 1, x = n.align === 'center' ? base.x - slack / 2 : n.align === 'right' ? base.x - slack : base.x;
+    return { ...n, ...base, x, w: base.w + slack, fontSize: Math.round(n.fontSize * s * 100) / 100, letterSpacing: r2(n.letterSpacing || 0), ...(n.blur ? { blur: r2(n.blur) } : {}), ...(n.effect?.depth != null ? { effect: { ...n.effect, depth: r2(n.effect.depth) } } : {}) };
+  }
+  if (n.type === 'rect') return { ...n, ...base, radius: r2(n.radius), radii: radii(n.radii), stroke: n.stroke ? { ...n.stroke, width: Math.max(0.5, r2(n.stroke.width)) } : null, shadow: shadow(n.shadow), ...(n.blur ? { blur: r2(n.blur) } : {}), ...(n.backdropBlur ? { backdropBlur: r2(n.backdropBlur) } : {}) };
+  return { ...n, ...base, radius: r2(n.radius), radii: radii(n.radii), shadow: shadow(n.shadow), ...(n.blur ? { blur: r2(n.blur) } : {}) };
+}
+
+/** Mobile variant: the desktop design scaled to 375 wide, exactly in proportion (nothing re-wraps or moves relative to
+ *  anything else), the same picture phones get when the desktop email is shrunk to fit. */
 export function makeMobile(doc: Doc, width = 375): Doc {
-  const m = setDocWidth(doc, width);
-  return mapNodes(m, (n) => (n.type === 'text' && n.fontSize < 13 ? { ...n, fontSize: 13 } : n));
+  const s = width / doc.width;
+  return { ...doc, width, height: Math.round(doc.height * s), nodes: doc.nodes.map((n) => scaleNode(n, s)) };
 }
 
 export function isTextNode(n: Node | null): n is TextNode { return !!n && n.type === 'text'; }

@@ -861,14 +861,14 @@ export function syncMobile(p: Project, force = false): Project {
   const e = p.editedAt || {};
   if (!p.mobile || (!force && (!e.desktop || (e.mobile && e.mobile >= e.desktop)))) return p;
   const at = e.desktop && !force ? e.desktop : new Date().toISOString();
-  const next: Project = { ...p, mobile: ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight), editedAt: { ...e, desktop: e.desktop || at, mobile: at } };
+  const next: Project = { ...p, mobile: ops.makeMobile(p.desktop), editedAt: { ...e, desktop: e.desktop || at, mobile: at } };
   if (get().project?.id === p.id) patchProject({ mobile: next.mobile, editedAt: next.editedAt });
   return next;
 }
 /** "Theo Desktop": throw away the mobile frame's own edits and rebuild it from the desktop now. */
 export function resyncMobile() { const p = get().project; if (!p?.mobile) return; history.clear(); syncMobile(p, true); set({ selection: [], editingText: null, enteredGroup: null }); toast('Đã dựng lại bản Mobile theo bản Desktop.', 'ok'); }
 export function setVariant(v: Variant) { let p = get().project; if (!p) return; if (v === 'mobile' && !p.mobile) return; if (v === 'mobile' && p.mobile && syncMobile(p) !== p) toast('Bản Mobile đã tự cập nhật theo bản Desktop mới nhất.', 'ok'); history.clear(); set({ variant: v, selection: [], editingText: null, enteredGroup: null }); }
-export function createMobileVariant() { const p = get().project; if (!p) return; const m = ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight); patchProject({ mobile: m, editedAt: { ...(p.editedAt || {}), mobile: new Date().toISOString() } }); setVariant('mobile'); toast('Đã tạo bản mobile 375px từ bản desktop. Chỉnh chữ/ảnh cho gọn.', 'ok'); }
+export function createMobileVariant() { const p = get().project; if (!p) return; const m = ops.makeMobile(p.desktop); patchProject({ mobile: m, editedAt: { ...(p.editedAt || {}), mobile: new Date().toISOString() } }); setVariant('mobile'); toast('Đã tạo bản mobile 375px từ bản desktop. Chỉnh chữ/ảnh cho gọn.', 'ok'); }
 export function deleteMobileVariant() { patchProject({ mobile: null }); setVariant('desktop'); }
 
 // ---------- brand ----------
