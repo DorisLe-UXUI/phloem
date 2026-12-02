@@ -690,6 +690,8 @@ export async function htmlToDoc(rawHtml: string, opt: ConvertOptions): Promise<C
         }
         if (cur) frags.push(cur);
       }
+      // the runs of one paragraph stay one piece (a group): click and drag the whole paragraph, double-click for a line
+      const outer = sink; const mine: Node[] = []; sink = mine;
       for (const f of frags) {
         const pcs = win.getComputedStyle(f.el);
         const lead = f.text.length - f.text.trimStart().length;
@@ -709,6 +711,11 @@ export async function htmlToDoc(rawHtml: string, opt: ConvertOptions): Promise<C
         n.h = layoutText(n, DEFAULT_BRAND).height;
         push(n, ctx, section);
       }
+      sink = outer;
+      if (mine.length > 1 && !mine.some((n) => scopeOf.has(n.id))) {
+        const words = mine.map((n) => (n as TextNode).text).join(' ').replace(/\s+/g, ' ').trim();
+        sink.push(group(`Đoạn · ${words.slice(0, 28)}${words.length > 28 ? '…' : ''}`, mine));
+      } else sink.push(...mine);
     };
 
     const doImage = (el: HTMLImageElement, cs: CSSStyleDeclaration, ctx: Ctx, section: number) => {
