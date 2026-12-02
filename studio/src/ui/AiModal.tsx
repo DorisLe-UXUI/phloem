@@ -9,7 +9,7 @@ import * as A from '../pipeline/actions';
 import { brandForPalette, brandForVariant, generateVariants, variantToDoc, type GenInput, type Variant } from '../ai/generate';
 import { ensureFonts } from '../render/fonts';
 import { aiTransport, type AiImage, type AiTransport } from '../ai/client';
-import { loadMailRefs, shotPieces } from '../ai/mailRef';
+import { htmlFromEmailFile, loadMailRefs, shotPieces } from '../ai/mailRef';
 import { designEmail, docHash, redrawDirection, TREND_OPTIONS, type DesignVariant } from '../ai/design';
 import { houseStyleOf, type HouseStyle } from '../ai/clientStyle';
 import { coldLetters, letterDoc, letterText, type ColdLetter } from '../ai/cold';
@@ -124,6 +124,9 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
   const [refShots, setRefShots] = useState<{ id: string; url: string; pieces: AiImage[] }[]>([]);
   const refFile = useRef<HTMLInputElement>(null);
   const refHover = useRef(false);
+  const [refFiles, setRefFiles] = useState<{ id: string; name: string; html: string }[]>([]);
+  const emlFile = useRef<HTMLInputElement>(null);
+  const addEmailFiles = async (files: File[]) => { const add: { id: string; name: string; html: string }[] = []; for (const f of files) { try { add.push({ id: uid(), name: f.name, html: htmlFromEmailFile(await f.text()) }); } catch (e) { toast(`${f.name}: ${(e as Error).message}`, 'err'); } } if (add.length) { setRefFiles((r) => [...r, ...add].slice(0, 4)); toast(`Đã thêm ${add.length} mail cũ.`, 'ok'); } };
   const addShots = async (files: File[]) => { const add: { id: string; url: string; pieces: AiImage[] }[] = []; for (const f of files) { if (!f.type.startsWith('image/')) continue; try { add.push({ id: uid(), url: URL.createObjectURL(f), pieces: await shotPieces(f, `past-email-shot-${refShots.length + add.length + 1}`) }); } catch { /* skip unreadable */ } } if (add.length) { setRefShots((r) => [...r, ...add]); toast(`Đã thêm ${add.length} ảnh chụp mail cũ.`, 'ok'); } };
   const refUrls = () => refLinks.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x)).slice(0, 4);
   const [siteErr, setSiteErr] = useState('');
@@ -186,8 +189,8 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
         const r = await analyzeNow(); if (r) input = r;
       }
       input = { ...input, house: useHouse ? house || null : null };
-      if (refUrls().length || refShots.length) {
-        const { refs, errors } = await loadMailRefs(refUrls(), refShots.flatMap((x) => x.pieces), setStage);
+      if (refUrls().length || refShots.length || refFiles.length) {
+        const { refs, errors } = await loadMailRefs(refUrls(), refShots.flatMap((x) => x.pieces), setStage, refFiles);
         if (errors.length) toast(`Không đọc được ${errors.length} link mail cũ: ${errors[0]}`.slice(0, 220), 'err');
         input = { ...input, refs };
       }
@@ -359,11 +362,14 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
         )}
       </div>
       <div class="card" onMouseEnter={() => { refHover.current = true; }} onMouseLeave={() => { refHover.current = false; }}>
-        <div class="row"><Icon name="mail" /><b class="grow">Mail cũ của khách</b>{(refUrls().length > 0 || refShots.length > 0) && <span class="chip on">AI theo {refUrls().length + refShots.length} mail cũ</span>}</div>
-        <div class="small muted">Dán link "xem trên trình duyệt" của mail đã gửi (Klaviyo, Mailchimp…), mỗi dòng một link, hoặc thêm ảnh chụp mail. AI sẽ giữ trình tự các phần, bố cục, header/footer và kiểu nút như các mail trước, chỉ viết nội dung mới.</div>
+        <div class="row"><Icon name="mail" /><b class="grow">Mail cũ của khách</b>{(refUrls().length > 0 || refShots.length > 0 || refFiles.length > 0) && <span class="chip on">AI theo {refUrls().length + refFiles.length + refShots.length} mail cũ</span>}</div>
+        <div class="small muted">Mail trong Gmail: mở mail → ⋮ → <b>Tải thư xuống</b> (.eml) rồi bấm "Tải file mail". Hoặc dán link "xem trên trình duyệt" (Klaviyo, Mailchimp…), mỗi dòng một link, hoặc thêm ảnh chụp mail. AI sẽ giữ trình tự các phần, bố cục, header/footer và kiểu nút như các mail trước, chỉ viết nội dung mới.</div>
         <TextArea value={refLinks} rows={2} placeholder="https://… (mỗi dòng một link, tối đa 4)" onInput={setRefLinks} onCommit={setRefLinks} />
         <div class="row wrap" style={{ gap: 8, alignItems: 'center' }}>
           {refShots.map((x) => <span key={x.id} style={{ position: 'relative', display: 'inline-block' }}><img src={x.url} alt="" style={{ width: 56, height: 72, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: '1px solid var(--line)' }} /><button title="Bỏ ảnh này" onClick={() => setRefShots((r) => r.filter((y) => y.id !== x.id))} style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 9, padding: 0, lineHeight: '16px', fontSize: 11 }}>×</button></span>)}
+          {refFiles.map((x) => <span key={x.id} class="chip on" title={x.name}>✉ {x.name.slice(0, 28)} <a style={{ cursor: 'pointer', marginLeft: 4 }} onClick={() => setRefFiles((r) => r.filter((y) => y.id !== x.id))}>×</a></span>)}
+          <Btn sm kind="primary" icon="mail" onClick={() => emlFile.current?.click()}>Tải file mail (.eml)</Btn>
+          <input ref={emlFile} type="file" accept=".eml,.html,.htm,message/rfc822,text/html" multiple style={{ display: 'none' }} onChange={(e) => { const fs = Array.from((e.target as HTMLInputElement).files || []); void addEmailFiles(fs); (e.target as HTMLInputElement).value = ''; }} />
           <Btn sm icon="image" onClick={() => refFile.current?.click()}>Thêm ảnh chụp mail</Btn>
           <span class="small muted">hoặc rê chuột vào khung này rồi dán ảnh (⌘V)</span>
           <input ref={refFile} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { const fs = Array.from((e.target as HTMLInputElement).files || []); void addShots(fs); (e.target as HTMLInputElement).value = ''; }} />

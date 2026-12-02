@@ -35,6 +35,26 @@ async function fetchHtml(url: string): Promise<string> {
   return j.html;
 }
 
+/** The HTML body of a saved email (.eml from Gmail "Download message", or a plain .html file). */
+export function htmlFromEmailFile(text: string): string {
+  if (/^\s*</.test(text) && /<html|<table|<body/i.test(text.slice(0, 5000))) return text;
+  const decodeQP = (t: string) => { const bytes: number[] = []; const src = t.replace(/=\r?\n/g, ''); for (let i = 0; i < src.length; i++) { const c = src[i]; if (c === '=' && /^[0-9A-F]{2}$/i.test(src.slice(i + 1, i + 3))) { bytes.push(parseInt(src.slice(i + 1, i + 3), 16)); i += 2; } else { const code = src.charCodeAt(i); if (code < 128) bytes.push(code); else for (const b of new TextEncoder().encode(c)) bytes.push(b); } } return new TextDecoder('utf-8').decode(new Uint8Array(bytes)); };
+  const decodeB64 = (t: string) => { try { const bin = atob(t.replace(/\s+/g, '')); return new TextDecoder('utf-8').decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0))); } catch { return ''; } };
+  // every part that says text/html; the largest one is the email
+  let best = '';
+  const parts = text.split(/\r?\n--[^\r\n]+\r?\n/);
+  for (const p of parts) {
+    const head = p.split(/\r?\n\r?\n/)[0] || '';
+    if (!/content-type:\s*text\/html/i.test(head)) continue;
+    const body = p.slice(head.length).replace(/^\r?\n\r?\n/, '');
+    const enc = /content-transfer-encoding:\s*([\w-]+)/i.exec(head)?.[1]?.toLowerCase();
+    const html = enc === 'base64' ? decodeB64(body) : enc === 'quoted-printable' ? decodeQP(body) : body;
+    if (html.length > best.length) best = html;
+  }
+  if (!best) throw new Error('Không thấy nội dung HTML trong file mail.');
+  return best;
+}
+
 const clean = (t: string) => t.replace(/\s+/g, ' ').trim();
 
 /** The email read top to bottom as the model needs it: sections, headings, copy, images, buttons, plus colours and fonts. */
@@ -144,7 +164,7 @@ async function pictures(m: { boxes: Box[] }): Promise<Map<string, ImageBitmap>> 
 }
 
 /** The past email redrawn from its measurements with its real pictures (most of a designed email is pictures): close to a screenshot. */
-async function wireframe(m: { boxes: Box[]; width: number; height: number }, name: string): Promise<AiImage[]> {
+export async function wireframe(m: { boxes: Box[]; width: number; height: number }, name: string): Promise<AiImage[]> {
   const pics = await pictures(m);
   const H = Math.min(m.height, 8000), out: AiImage[] = [];
   for (let y0 = 0; y0 < H && out.length < 5; y0 += PIECE_H) {
@@ -173,15 +193,20 @@ async function wireframe(m: { boxes: Box[]; width: number; height: number }, nam
 }
 
 /** Read the links and pack the screenshots for the prompt. Links that fail are reported, the rest still count. */
-export async function loadMailRefs(links: string[], shots: AiImage[], onStatus?: (m: string) => void): Promise<{ refs: MailRefs | null; errors: string[] }> {
+export async function loadMailRefs(links: string[], shots: AiImage[], onStatus?: (m: string) => void, files: { name: string; html: string }[] = []): Promise<{ refs: MailRefs | null; errors: string[] }> {
   const parts: string[] = []; const errors: string[] = []; const heading: string[] = []; const body: string[] = []; const wires: AiImage[] = [];
-  for (const [i, url] of links.entries()) {
-    onStatus?.(`Đọc mail cũ ${i + 1}/${links.length}…`);
+  const sources: { label: string; get: () => Promise<string>; base: string }[] = [
+    ...links.map((url) => ({ label: url, get: () => fetchHtml(url), base: url })),
+    ...files.map((f) => ({ label: f.name, get: async () => f.html, base: 'https://example.com/' })),
+  ];
+  for (const [i, src] of sources.entries()) {
+    const url = src.label;
+    onStatus?.(`Đọc mail cũ ${i + 1}/${sources.length}…`);
     try {
-      const html = await fetchHtml(url); const r = readEmail(html);
-      const m = await measureEmail(html, url).catch(() => null);
+      const html = await src.get(); const r = readEmail(html);
+      const m = await measureEmail(html, src.base).catch(() => null);
       if (m && m.boxes.length > 3) {
-        parts.push(`PAST EMAIL ${i + 1} (${url}):\n${layoutText(m)}`); onStatus?.(`Chụp lại mail cũ ${i + 1}/${links.length}…`); wires.push(...await wireframe(m, `past-email-${i + 1}`));
+        parts.push(`PAST EMAIL ${i + 1} (${url}):\n${layoutText(m)}`); onStatus?.(`Chụp lại mail cũ ${i + 1}/${sources.length}…`); wires.push(...await wireframe(m, `past-email-${i + 1}`));
         // measured fonts beat inline-style guesses: headline = the face of the biggest type, copy = the face most text uses
         const texts = m.boxes.filter((b) => b.kind === 'text' && b.font);
         const big = [...texts].sort((a, b) => (b.size || 0) - (a.size || 0)).slice(0, 3).map((b) => b.font!);
