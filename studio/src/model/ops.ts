@@ -162,7 +162,14 @@ export function duplicate(doc: Doc, ids: string[], dx = 16, dy = 16): { doc: Doc
   return { doc: { ...doc, nodes }, ids: clones.map((c) => c.id) };
 }
 
+/** Group layers that share a parent: top-level blocks, or (as in Canva) layers inside one block, grouped in place. */
 export function group(doc: Doc, ids: string[], name = 'Group'): { doc: Doc; id: string } {
+  const parent = ids.length ? findParent(doc, ids[0]) : null;
+  if (parent && ids.every((id) => findParent(doc, id)?.id === parent.id)) {
+    const inner = group({ ...doc, nodes: parent.children }, ids, name);
+    if (!inner.id) return { doc, id: '' };
+    return { doc: updateNode(doc, parent.id, (g) => (g.type === 'group' ? syncGroup({ ...g, children: inner.doc.nodes }) : g)), id: inner.id };
+  }
   const members = doc.nodes.filter((n) => ids.includes(n.id));
   if (members.length < 1) return { doc, id: '' };
   const idx = doc.nodes.indexOf(members[members.length - 1]);

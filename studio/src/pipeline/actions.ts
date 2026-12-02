@@ -174,7 +174,12 @@ export function deleteSelection() {
   commit(ops.removeNodes(d, free)); set({ selection: s.selection.filter((id) => !free.includes(id)) });
 }
 export function duplicateSelection() { const s = get(); if (!s.selection.length) return; const r = ops.duplicate(doc(), topLevelIds(s.selection)); commit(r.doc); set({ selection: r.ids }); }
-export function groupSelection() { const ids = topLevelIds(get().selection); if (ids.length < 2) return; const r = ops.group(doc(), ids); commit(r.doc); set({ selection: [r.id] }); }
+export function groupSelection() {
+  const sel = get().selection; const d0 = doc();
+  // layers inside one block (same parent) group in place; anything else groups by its top-level block
+  const p0 = sel.length ? ops.findParent(d0, sel[0]) : null;
+  const same = sel.length > 1 && !!p0 && sel.every((id) => ops.findParent(d0, id)?.id === p0.id);
+  const ids = same ? sel.slice() : topLevelIds(sel); if (ids.length < 2) return; const r = ops.group(doc(), ids); commit(r.doc); set({ selection: [r.id] }); }
 export function ungroupSelection() {
   let d = doc(); let ids: string[] = [];
   for (const id of get().selection) { const n = ops.findNode(d, id); if (n?.type === 'group') { const r = ops.ungroup(d, id); d = r.doc; ids = ids.concat(r.ids); } else ids.push(id); }
