@@ -216,7 +216,7 @@ function requireDraftFields(p: Project, prof: Profile) {
   if (!prof.audienceId) miss.push(`Audience (Client → ${prof.name})`);
   if (prof.provider === 'klaviyo') { if (!prof.fromEmail.trim()) miss.push('From email'); if (!prof.fromName.trim()) miss.push('From name'); }
   if (prof.provider === 'mailchimp') { if (!prof.fromName.trim()) miss.push('From name'); if (!prof.replyTo.trim()) miss.push('Reply-to'); }
-  if (miss.length) throw new Error(`Thiếu: ${miss.join(', ')}.`);
+  if (miss.length) throw new Error(`Tạo draft cần thêm: ${miss.join(', ')}. Điền ở Quản lý (cạnh Client) → ${prof.name}${miss.includes('Subject') ? '; Subject ở tab Nội dung' : ''}. Copy HTML không cần các mục này.`);
 }
 
 async function createDraft(p: Project, prof: Profile) {
@@ -275,7 +275,11 @@ async function copyHtml(p: Project, prof: Profile | null, mode: 'fragment' | 'fu
   patchProject({ drafts: { ...drafts(p), [prof.id]: { ...(prev ?? { provider: prof.provider, profileId: prof.id, campaignId: '' }), files, updatedAt: new Date().toISOString() } } });
   const kb = (htmlSizeBytes(html) / 1024).toFixed(1);
   log(`HTML ${mode === 'fragment' ? 'nội dung' : 'đầy đủ'} ${kb} KB đã vào clipboard.`, 'ok');
-  set({ result: { text: mode === 'fragment' ? `Đã copy HTML nội dung (${kb} KB). Dán vào khối Code/HTML của template có brand.` : `Đã copy trang HTML đầy đủ (${kb} KB).` } });
+  const done = mode === 'fragment'
+    ? `Đã copy HTML nội dung (${kb} KB) — dán (Cmd/Ctrl+V) vào khối HTML/Code của template ${providerName(prof.provider)}.`
+    : `Đã copy HTML đầy đủ (${kb} KB) — trong ${providerName(prof.provider)} tạo template mới → HTML/Code editor → dán (Cmd/Ctrl+V).`;
+  set({ result: { text: done } });
+  toast(done, 'ok');
 }
 
 async function downloadZip(p: Project, prof: Profile | null) {
