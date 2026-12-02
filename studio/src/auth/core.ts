@@ -56,10 +56,23 @@ const modeCache = new Map<string, { at: number; ok: boolean }>();
 export async function relayHasAuth(relayUrl: string): Promise<boolean> {
   if (!relayUrl) return false;
   const c = modeCache.get(relayUrl); if (c && Date.now() - c.at < 60_000) return c.ok;
-  let ok = false;
-  try { const r = await fetch(relayUrl + '/', { signal: AbortSignal.timeout(2500) }); const j = await r.json(); ok = !!j?.auth; } catch { ok = false; }
-  modeCache.set(relayUrl, { at: Date.now(), ok });
+  const j = await relayRoot(relayUrl);
+  const ok = !!j?.auth;
+  if (j) modeCache.set(relayUrl, { at: Date.now(), ok }); // an unreachable relay is asked again next time, not remembered
   return ok;
+}
+/** The relay's `/` answer, waiting for a hosted relay on a free plan to wake (15–60 s) before giving up. */
+async function relayRoot(relayUrl: string): Promise<any | null> {
+  for (const wait of [12_000, 30_000, 45_000]) {
+    try { const r = await fetch(relayUrl + '/', { signal: AbortSignal.timeout(wait) }); if (r.ok) return await r.json(); } catch { /* asleep: try again with more patience */ }
+  }
+  return null;
+}
+/** A relay is configured but did not answer: never fall back to a browser-only account (it would look signed in but have no AI, mail or sync). */
+async function relayModeOrFail(opts: AuthOpts): Promise<boolean> {
+  if (!opts.relayUrl) return false;
+  if (await relayHasAuth(opts.relayUrl)) return true;
+  throw fail('network', 'Relay Phloem chưa trả lời (đang khởi động hoặc tạm ngừng). Đợi một phút rồi đăng nhập lại.');
 }
 export async function detectMode(opts: AuthOpts = readStudioRelay()): Promise<'local' | 'relay'> { return (await relayHasAuth(opts.relayUrl || '')) ? 'relay' : 'local'; }
 
@@ -119,14 +132,14 @@ async function localLogin(input: Credentials): Promise<Session> {
 // ---------- public API ----------
 export async function register(input: Credentials, opts: AuthOpts = readStudioRelay()): Promise<Session> {
   const code = validate(input, true); if (code) throw fail(code);
-  const s: Session = (await relayHasAuth(opts.relayUrl || ''))
+  const s: Session = (await relayModeOrFail(opts))
     ? { ...(await relayCall(opts, '/auth/register', { method: 'POST', body: JSON.stringify(input) })), mode: 'relay', relayUrl: opts.relayUrl }
     : await localRegister(input);
   setSession(s); return s;
 }
 export async function login(input: Credentials, opts: AuthOpts = readStudioRelay()): Promise<Session> {
   const code = validate(input, false); if (code) throw fail(code);
-  const s: Session = (await relayHasAuth(opts.relayUrl || ''))
+  const s: Session = (await relayModeOrFail(opts))
     ? { ...(await relayCall(opts, '/auth/login', { method: 'POST', body: JSON.stringify(input) })), mode: 'relay', relayUrl: opts.relayUrl }
     : await localLogin(input);
   setSession(s); return s;
@@ -141,6 +154,9 @@ export async function restore(opts: AuthOpts = readStudioRelay()): Promise<Sessi
       if (!j?.user) { setSession(null); return null; }
       const next = { ...s, user: j.user as User }; setSession(next); return next;
     }
+    // a browser-only account made while the relay was asleep: once the relay answers, sign it out so the UI asks to sign in
+    // to the relay (checked in the background: startup must not wait for a sleeping relay)
+    if (opts.relayUrl) void relayHasAuth(opts.relayUrl).then((ok) => { if (ok && getSession()?.token === s.token) setSession(null); });
     const u = await tx<LocalUser | undefined>('readonly', (st) => st.get(s.user.id));
     if (!u) { setSession(null); return null; }
     return s;
@@ -158,7 +174,7 @@ export function updateSessionUser(user: User): void { const s = getSession(); if
 /** Relay info (auth, google client id…) for the configured relay, or null. */
 export async function relayInfo(opts: AuthOpts = readStudioRelay()): Promise<{ auth?: boolean; google?: string; ai?: boolean } | null> {
   if (!opts.relayUrl) return null;
-  try { const r = await fetch(opts.relayUrl + '/', { signal: AbortSignal.timeout(2500) }); return await r.json(); } catch { return null; }
+  return relayRoot(opts.relayUrl);
 }
 /** Google Sign-In: hand Google's ID token to the relay, which verifies it and opens a relay session. */
 export async function loginWithGoogle(credential: string, opts: AuthOpts = readStudioRelay()): Promise<Session> {
