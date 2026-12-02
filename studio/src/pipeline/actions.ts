@@ -855,7 +855,16 @@ export function optimize(): string[] {
 }
 
 // ---------- variants ----------
-export function setVariant(v: Variant) { const p = get().project; if (!p) return; if (v === 'mobile' && !p.mobile) return; history.clear(); set({ variant: v, selection: [], editingText: null, enteredGroup: null }); }
+/** Desktop is the master: when it was edited after the mobile frame, the mobile frame is rebuilt from it (375px, small text
+ *  bumped) so a change made once shows on both. Returns the project to use (the same one when nothing was out of date). */
+export function syncMobile(p: Project): Project {
+  const e = p.editedAt;
+  if (!p.mobile || !e?.desktop || (e.mobile && e.mobile >= e.desktop)) return p;
+  const next: Project = { ...p, mobile: ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight), editedAt: { ...e, mobile: e.desktop } };
+  if (get().project?.id === p.id) patchProject({ mobile: next.mobile, editedAt: next.editedAt });
+  return next;
+}
+export function setVariant(v: Variant) { let p = get().project; if (!p) return; if (v === 'mobile' && !p.mobile) return; if (v === 'mobile' && p.mobile && syncMobile(p) !== p) toast('Bản Mobile đã tự cập nhật theo bản Desktop mới nhất.', 'ok'); history.clear(); set({ variant: v, selection: [], editingText: null, enteredGroup: null }); }
 export function createMobileVariant() { const p = get().project; if (!p) return; const m = ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight); patchProject({ mobile: m, editedAt: { ...(p.editedAt || {}), mobile: new Date().toISOString() } }); setVariant('mobile'); toast('Đã tạo bản mobile 375px từ bản desktop. Chỉnh chữ/ảnh cho gọn.', 'ok'); }
 export function deleteMobileVariant() { patchProject({ mobile: null }); setVariant('desktop'); }
 
