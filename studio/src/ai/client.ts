@@ -36,6 +36,14 @@ function messagesOf(req: AiRequest): Anthropic.MessageParam[] {
 export function relayAuth(): Record<string, string> { const ses = getSession(); const s = get().settings; return { ...(ses?.mode === 'relay' ? { Authorization: `Bearer ${ses.token}` } : {}), ...(s.relayToken ? { 'X-Phloem-Token': s.relayToken } : {}) }; }
 export function relayUsable(): boolean { const s = get().settings; return !!s.relayUrl.trim() && (getSession()?.mode === 'relay' || !!s.relayToken); }
 
+/** Why no AI is reachable, in words the user can act on. */
+function noAiMessage(): string {
+  const s = get().settings;
+  if (s.relayUrl.trim() && !relayUsable()) return 'AI chạy qua tài khoản Phloem: bấm Đăng nhập (góc trên) rồi thử lại. Hoặc vào Cài đặt → AI để dán API key Anthropic riêng.';
+  if (s.relayUrl.trim()) return 'Không kết nối được relay Phloem (đang khởi động hoặc tạm ngừng). Đợi một phút rồi thử lại.';
+  return 'Chưa có cách gọi AI. Vào Cài đặt → AI để dán API key Anthropic, hoặc đăng nhập tài khoản Phloem.';
+}
+
 /** Set when the key saved in this browser ran out of credit or was refused: calls then go through the relay (its own keys). */
 let browserKeyDead = '';
 export async function aiTransport(): Promise<AiTransport> {
@@ -43,8 +51,11 @@ export async function aiTransport(): Promise<AiTransport> {
   if (s.anthropicKey.trim() === 'mock') return 'key';
   if (s.anthropicKey.trim() && browserKeyDead !== s.anthropicKey.trim()) return 'key';
   if (relayUsable()) {
+    // a free relay may be asleep: wait for it to wake instead of reporting "no AI"
+    const headers: Record<string, string> = s.relayToken ? { 'X-Phloem-Token': s.relayToken } : {};
+    await wakeRelay(s.relayUrl, headers);
     try {
-      const r = await fetch(s.relayUrl.replace(/\/$/, '') + '/', { headers: s.relayToken ? { 'X-Phloem-Token': s.relayToken } : {} });
+      const r = await fetch(s.relayUrl.replace(/\/$/, '') + '/', { headers, signal: AbortSignal.timeout(30_000) });
       const j = await r.json();
       if (j && j.ai) return 'relay';
     } catch { /* relay down */ }
@@ -122,7 +133,7 @@ async function askClaude0(req: AiRequest): Promise<string> {
     const r = await sample(input, { modelTier: 'complex', ...(images.length ? { images } : {}) });
     return String(r.text || '');
   }
-  throw new Error('Chưa có cách gọi AI. Vào Cài đặt → AI để dán API key Anthropic, hoặc chạy relay với ANTHROPIC_API_KEY.');
+  throw new Error(noAiMessage());
 }
 
 /** Ask Claude and watch the answer arrive: `onText` gets the WHOLE text so far on every chunk. Resolves the final text.
@@ -180,7 +191,7 @@ async function streamClaude0(req: AiRequest, onText: (text: string) => void, sig
     const r = await sample(input, { modelTier: 'complex', onText: ({ text }: { text: string }) => onText(text), signal, ...(images.length ? { images } : {}) });
     return String(r.text || '');
   }
-  throw new Error('Chưa có cách gọi AI. Vào Cài đặt → AI để dán API key Anthropic, hoặc chạy relay với ANTHROPIC_API_KEY.');
+  throw new Error(noAiMessage());
 }
 
 /** Mock streaming for the QA harness: the mock reply, delivered in chunks. */
