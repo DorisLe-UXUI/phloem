@@ -274,11 +274,12 @@ async function relayStream(relayUrl: string, model: string, maxTokens: number, r
 export function friendlyAiError(msg: string): string {
   if (/credit balance is too low|billing|purchase credits/i.test(msg)) return 'Tài khoản Claude API đã hết tiền (credit). Nạp thêm tại console.anthropic.com → Settings → Billing rồi bấm lại. Việc tạo ảnh/video bằng Google không bị ảnh hưởng.';
   if (/invalid x-api-key|authentication_error|invalid api key/i.test(msg)) return 'API key Claude không hợp lệ hoặc đã bị thu hồi. Kiểm tra ANTHROPIC_API_KEY trên relay (hoặc Cài đặt → AI).';
+  if (/not scoped to a workspace|anthropic-workspace-id/i.test(msg)) return 'Key trong Cài đặt → AI không phải API key thường (sk-ant-api03-…). Xoá nó trong Cài đặt → AI để dùng AI của tài khoản Phloem, hoặc dán key tạo ở console.anthropic.com → API Keys.';
   if (/overloaded|\b529\b/i.test(msg)) return 'Claude đang quá tải. Thử lại sau 1 phút.';
   if (/rate_limit|\b429\b/.test(msg)) return 'Bị giới hạn tốc độ Claude (429). Thử lại sau 1 phút.';
   return msg;
 }
-const keyDead = (m: string) => /credit balance is too low|billing|purchase credits|invalid x-api-key|authentication_error|API key Anthropic không hợp lệ/i.test(m);
+const keyDead = (m: string) => /credit balance is too low|billing|purchase credits|invalid x-api-key|authentication_error|API key Anthropic không hợp lệ|not scoped to a workspace|anthropic-workspace-id/i.test(m);
 /** The browser's own key failed for account reasons: retry once through the relay when it has Claude. */
 async function viaRelayIfKeyDead<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); }
