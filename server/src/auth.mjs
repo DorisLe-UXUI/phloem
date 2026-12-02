@@ -3,7 +3,7 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 const scryptAsync = promisify(scrypt);
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb } from './db.mjs';
 
@@ -51,12 +51,19 @@ const fail = (status, code, message) => Object.assign(new Error(message), { stat
 
 export function createAuth({ dataDir, secret = '', adminEmails = [], adminNeedsGoogle = true }) {
   mkdirSync(dataDir, { recursive: true });
-  if (!secret) {
-    const f = join(dataDir, 'auth-secret');
-    if (existsSync(f)) secret = readFileSync(f, 'utf8').trim();
-    else { secret = randomBytes(32).toString('hex'); writeFileSync(f, secret, { mode: 0o600 }); }
-  }
   const db = openDb(join(dataDir, 'phloem.db'));
+  if (!secret) {
+    // Without AUTH_SECRET the signing key lives in the database, which the backup restores on an ephemeral host. A file
+    // next to it is lost each time a free instance sleeps and wakes, and every token then dies (users signed out).
+    db.raw.exec('CREATE TABLE IF NOT EXISTS relay_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    const row = db.raw.prepare("SELECT value FROM relay_meta WHERE key = 'auth_secret'").get();
+    if (row) secret = row.value;
+    else {
+      const f = join(dataDir, 'auth-secret');
+      secret = existsSync(f) ? readFileSync(f, 'utf8').trim() : randomBytes(32).toString('hex');
+      db.raw.prepare("INSERT INTO relay_meta (key, value) VALUES ('auth_secret', ?)").run(secret);
+    }
+  }
   // One-time migration from the JSON store the first version used.
   const legacy = join(dataDir, 'users.json');
   if (existsSync(legacy)) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAuth, hashPassword, signToken, validate, verifyPassword, verifyToken } from '../server/src/auth.mjs';
@@ -55,6 +55,15 @@ test('createAuth: register, duplicates, login, me, revocable sessions, persisted
   assert.equal(again.count(), 1);
   const l2 = await again.login({ email: 'k@example.com', password: 'passw0rd!' });
   assert.equal(auth.me(l2.token)?.email, 'k@example.com', 'sessions are shared through the database');
+});
+
+test('createAuth: the signing secret is kept in the database, so tokens survive a restart that lost the data dir files', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'phloem-auth-'));
+  const a = createAuth({ dataDir: dir });
+  const s = await a.register({ name: 'Khanh', email: 'k@example.com', password: 'passw0rd!' });
+  rmSync(join(dir, 'auth-secret'), { force: true }); // an ephemeral host keeps only the restored database
+  const b = createAuth({ dataDir: dir });
+  assert.equal(b.me(s.token)?.email, 'k@example.com');
 });
 
 test('createAuth migrates a legacy users.json once', async () => {
