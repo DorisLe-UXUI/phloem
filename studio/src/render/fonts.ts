@@ -56,10 +56,32 @@ export function previewFont(family: string) {
   document.head.appendChild(link);
 }
 
-/** The exact family name when Phloem can load it (curated list or the Google catalog), else null. */
+/** Brand fonts confirmed on Google Fonts this session (outside the curated list / Vietnamese catalog). */
+const extra = new Set<string>();
+const googleChecks = new Map<string, Promise<string | null>>();
+/** Is this family on Google Fonts? Resolves to its exact name (and remembers it as loadable), else null. */
+export function googleHas(name: string): Promise<string | null> {
+  const n = name.trim().replace(/^["']|["']$/g, '').replace(/\s+/g, ' ');
+  if (!n || /^(serif|sans-serif|monospace|cursive|system-ui|inherit|initial|arial|helvetica|georgia|times new roman|verdana|tahoma|courier new)$/i.test(n)) return Promise.resolve(null);
+  const known = knownFont(n); if (known) return Promise.resolve(known);
+  const key = n.toLowerCase();
+  if (!googleChecks.has(key)) {
+    const title = n.replace(/\b\w/g, (c) => c.toUpperCase());
+    googleChecks.set(key, (async () => {
+      for (const cand of [...new Set([n, title])]) {
+        try { const r = await fetch(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(cand).replace(/%20/g, '+')}&display=swap`); if (r.ok) { extra.add(cand); return cand; } } catch { /* offline */ }
+      }
+      return null;
+    })());
+  }
+  return googleChecks.get(key)!;
+}
+
+/** The exact family name when Phloem can load it (curated list, Google catalog, or a brand font found on Google), else null. */
 export function knownFont(name: string): string | null {
   const low = name.trim().toLowerCase();
-  return FONTS.find((f) => f.family.toLowerCase() === low)?.family || catalog?.find((f) => f.f.toLowerCase() === low)?.f || null;
+  return FONTS.find((f) => f.family.toLowerCase() === low)?.family || catalog?.find((f) => f.f.toLowerCase() === low)?.f || [...extra].find((f) => f.toLowerCase() === low) || null;
 }
+export const extraFonts = () => [...extra];
 
 export function ensureFonts(families: string[]) { for (const f of new Set(families)) ensureFont(f); }

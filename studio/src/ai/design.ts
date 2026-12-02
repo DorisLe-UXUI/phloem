@@ -6,7 +6,7 @@ import type { Brand, Doc, EmailFields, Project, Vibe } from '../model/types';
 import { BRAND_PRESETS, FONTS, VIBES } from '../model/types';
 import { renderToCanvas } from '../render/renderer';
 import { assets } from '../storage/assets';
-import { ensureFonts } from '../render/fonts';
+import { ensureFonts, fontCatalogSync, googleHas, loadFontCatalog } from '../render/fonts';
 import { askClaude, BadJson, extractJson, streamClaude, type AiImage } from './client';
 import { GOAL_DESC, thumbOf, type GenInput } from './generate';
 import { siteSummary } from './site';
@@ -133,7 +133,7 @@ Return the COMPLETE revised HTML document in one \`\`\`html block. No commentary
 
 // ---------------------------------------------------------------------------------------------------------------
 
-interface Ctx { lang: 'vi' | 'en'; brief: string; imageLines: string[]; thumbs: Map<string, AiImage>; validIds: Set<string>; fonts: string; presets: string; house: HouseStyle | null; refs: MailRefs | null }
+interface Ctx { lang: 'vi' | 'en'; brief: string; imageLines: string[]; thumbs: Map<string, AiImage>; validIds: Set<string>; fonts: string; presets: string; house: HouseStyle | null; refs: MailRefs | null; type: BrandType }
 
 /** Trends the user can ask for in Dựng bằng AI ('' = the AI picks what suits the brand). */
 export const TREND_OPTIONS: { id: string; label: string; brief: string }[] = [
@@ -153,6 +153,29 @@ export const TREND_OPTIONS: { id: string; label: string; brief: string }[] = [
 
 function langOf(inp: GenInput): 'vi' | 'en' { return inp.language && inp.language !== 'auto' ? inp.language : (inp.site?.lang || '').toLowerCase().startsWith('en') ? 'en' : 'vi'; }
 
+interface BrandType { text: string; heading?: string; body?: string }
+/** The brand's own type: from the past emails when given, else from the website. Fonts on Google Fonts are used as they
+ *  are (every direction); custom faces are named so the planner picks the closest Google family by look. */
+async function brandType(inp: GenInput, lang: 'vi' | 'en'): Promise<BrandType> {
+  await loadFontCatalog().catch(() => null);
+  const m = inp.refs?.fonts, web = (inp.site?.fonts || []).map((f) => f.name).filter(Boolean);
+  const fromMail = !!m && (m.heading.length > 0 || m.body.length > 0);
+  const hRaw = fromMail ? (m!.heading.length ? m!.heading : m!.body) : web;
+  const bRaw = fromMail ? (m!.body.length ? m!.body : m!.heading) : [...web.slice(1), ...web];
+  const viOk = (g: string) => lang !== 'vi' || FONTS.some((x) => x.family === g && x.vi) || !!fontCatalogSync()?.some((x) => x.f === g);
+  const first = async (xs: string[]) => { for (const x of xs.slice(0, 4)) { const g = await googleHas(x).catch(() => null); if (g && viOk(g)) return g; } return undefined; };
+  const heading = await first(hRaw), body = await first(bRaw);
+  const shots = (inp.refs?.images.length || 0) > 0 || (inp.house?.images.length || 0) > 0, logo = !!inp.logoAssetId;
+  const L: string[] = [];
+  if (hRaw.length || bRaw.length) {
+    L.push(`BRAND TYPE (read from ${fromMail ? 'their past emails' : 'their website'}): headlines "${hRaw[0] || bRaw[0]}", copy "${bRaw[0] || hRaw[0]}".`);
+    if (heading || body) L.push(`On Google Fonts, so every direction uses them exactly: ${heading ? `heading "${heading}"` : ''}${heading && body ? ', ' : ''}${body ? `body "${body}"` : ''}.`);
+    if (!heading || !body) L.push(`${!heading && !body ? 'These are' : 'The other one is'} the brand's own face${lang === 'vi' ? ' (or lacks Vietnamese)' : ''}: use the closest Google Fonts family by look (width, weight, contrast, quirks), any Google Fonts family, exact name.`);
+  }
+  if (logo || shots) L.push(`Headlines must look like the brand's own lettering: compare with the ${[logo ? 'LOGO' : '', shots ? 'past-email screenshots' : ''].filter(Boolean).join(' and ')} (a condensed hand-drawn logo wants a condensed hand-drawn display face, not a geometric sans; a serif wordmark wants a serif). ${!hRaw.length && shots ? 'Identify the type in the screenshots and name the closest Google Fonts family.' : ''}`);
+  return { text: L.join(' ').trim(), heading, body };
+}
+
 async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }> {
   const lang = langOf(inp);
   const ids = [...new Set([...(inp.logoAssetId ? [inp.logoAssetId] : []), ...(inp.logoLightAssetId ? [inp.logoLightAssetId] : []), ...inp.imageIds])].filter((id) => assets.get(id));
@@ -163,12 +186,14 @@ async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }>
     if (images.length < 24) { const t = await thumbOf(id); if (t) { thumbs.set(id, t); images.push(t); imageLines.push(`- "${id}": ${m.name} · ${m.w}×${m.h}px${role} (ảnh #${images.length} đính kèm)`); continue; } }
     imageLines.push(`- "${id}": ${m.name} · ${m.w}×${m.h}px${role}`);
   }
-  const fonts = FONTS.filter((f) => f.google && (lang !== 'vi' || f.vi)).map((f) => `${f.family} (${f.cat})`).join(', ');
+  const type = await brandType(inp, lang);
+  const fonts = `${[type.heading, type.body].filter(Boolean).map((f) => `${f} (the brand's)`).join(', ')}${type.heading || type.body ? ', ' : ''}${FONTS.filter((f) => f.google && (lang !== 'vi' || f.vi)).map((f) => `${f.family} (${f.cat})`).join(', ')}; or any other Google Fonts family that matches the brand's type (exact Google Fonts name${lang === 'vi' ? ', must support Vietnamese' : ''})`;
   const presets = BRAND_PRESETS.map((p) => `${p.name} ${p.brand.primary}/${p.brand.accent} on ${p.brand.bg}`).join('; ');
   const trend = TREND_OPTIONS.find((t) => t.id && t.id === inp.trend);
   const brief = [
     houseBlock(inp.house),
     refsBlock(inp.refs),
+    type.text,
     trend ? `TREND THE USER WANTS: ${trend.brief} All three directions build on it in different ways (vary concept and composition)${inp.house ? ', inside the client house style' : ''}.` : '',
     inp.site ? `WEBSITE PROFILE (read by Phloem):\n${siteSummary(inp.site, inp.webBrand || {})}` : '',
     inp.webBrand ? `Brand colours from the website: primary ${inp.webBrand.primary}, accent ${inp.webBrand.accent}, ink ${inp.webBrand.ink}, background ${inp.webBrand.bg}.` : '',
@@ -181,7 +206,7 @@ async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }>
     `Raw content (headlines, products, prices, links, dates, codes):\n${inp.content || '(none — write sensible copy for this email type, no invented numbers)'}`,
     `COPY LANGUAGE: ${lang === 'en' ? 'English (natural, concise marketing English)' : 'Vietnamese (tiếng Việt tự nhiên, đúng chính tả, có dấu)'}`,
   ].filter(Boolean).join('\n\n');
-  return { ctx: { lang, brief, imageLines, thumbs, validIds: new Set(ids), fonts, presets, house: inp.house || null, refs: inp.refs || null }, images };
+  return { ctx: { lang, brief, imageLines, thumbs, validIds: new Set(ids), fonts, presets, house: inp.house || null, refs: inp.refs || null, type }, images };
 }
 
 const PLAN = `You are the creative director of a top design studio. Plan THREE email designs for the brief: three genuinely different art directions (different concept, composition, mood and type — not colour swaps), each one right for this brand and goal. If a website profile is given, all three must feel like that brand's own team made them (its colours, its voice); still vary concept and composition.
@@ -207,11 +232,16 @@ export async function planDirections(inp: GenInput, c: Ctx, images: AiImage[], s
   const dirs = (j.directions || []).filter((d) => d && d.name && d.palette).slice(0, 3);
   if (!dirs.length) throw new Error('AI không lên được hướng thiết kế nào. Thử mô tả rõ hơn.');
   const hex = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toUpperCase() : d);
-  const okFont = (f: unknown, d: string) => { const hit = FONTS.find((x) => x.family.toLowerCase() === String(f || '').toLowerCase() && (c.lang !== 'vi' || x.vi)); return hit ? hit.family : d; };
+  // any Google Fonts family the planner names is fine (the brand's type often is not in Phloem's list); Vietnamese copy needs a font that draws it
+  const okFont = async (f: unknown, d: string): Promise<string> => {
+    const n = String(f || '').trim(); const hit = FONTS.find((x) => x.family.toLowerCase() === n.toLowerCase() && (c.lang !== 'vi' || x.vi)); if (hit) return hit.family;
+    const g = n ? await googleHas(n).catch(() => null) : null; if (g && (c.lang !== 'vi' || fontCatalogSync()?.some((x) => x.f === g))) return g;
+    return d;
+  };
+  for (const d of dirs) { d.headingFont = c.type.heading || await okFont(d.headingFont, 'Be Vietnam Pro'); d.bodyFont = c.type.body || await okFont(d.bodyFont, 'Be Vietnam Pro'); }
   return dirs.map((d) => onBrand({
     ...d,
     palette: { bg: hex(d.palette?.bg, '#FFFFFF'), surface: hex(d.palette?.surface, '#F4F4F2'), ink: hex(d.palette?.ink, '#111111'), muted: hex(d.palette?.muted, '#666666'), primary: hex(d.palette?.primary, '#111111'), accent: hex(d.palette?.accent, '#FF5C39'), onPrimary: hex(d.palette?.onPrimary, '#FFFFFF'), line: hex(d.palette?.line, '#E5E5E5') },
-    headingFont: okFont(d.headingFont, 'Be Vietnam Pro'), bodyFont: okFont(d.bodyFont, 'Be Vietnam Pro'),
     vibe: VIBES.some((v) => v.v === d.vibe) ? d.vibe : 'clean',
     layout: Array.isArray(d.layout) ? d.layout.map(String) : [],
     images: Array.isArray(d.images) ? d.images.filter((x) => x && c.validIds.has(String(x.id))).map((x) => ({ id: String(x.id), use: String(x.use || '') })) : [],
@@ -323,6 +353,8 @@ export async function designEmail(inp: GenInput, base: Brand, cb: { onPlan: (v: 
   cb.onStage('Creative director đang lên 3 hướng thiết kế…');
   const dirs = await planDirections(inp, ctx, images, opts.signal);
   ensureFonts(dirs.flatMap((d) => [d.headingFont, d.bodyFont]));
+  const picked = [...new Set(dirs.flatMap((d) => [d.headingFont, d.bodyFont]))].filter((f) => !ctx.fonts.includes(`${f} (`));
+  if (picked.length) ctx.fonts = `${picked.map((f) => `${f} (chosen for this brand)`).join(', ')}, ${ctx.fonts}`;
   cb.onPlan(dirs.map((dir) => ({ dir, html: '', stage: 'queued' })));
   cb.onStage('Đang vẽ 3 phương án cùng lúc…');
   lastCtx = { ctx, base };

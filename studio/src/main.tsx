@@ -43,7 +43,8 @@ import { polishDesign } from './pipeline/polish';
 import { renderToCanvas } from './render/renderer';
 import { letterDoc } from './ai/cold';
 import { animBlocks, makeMobile } from './model/ops';
-import { outlineEmail } from './ai/mailRef';
+import { outlineEmail, readEmail } from './ai/mailRef';
+import { googleHas } from './render/fonts';
 import { finalizeSlices } from '../../src/ui/imageops';
 import { exportProject, previewHtml } from './pipeline/exportFlow';
 import { explainLive } from './pipeline/liveText';
@@ -136,7 +137,7 @@ window.addEventListener('online', () => { void A.syncNow().catch(() => { /* repo
   htmlToDoc: (html: string, width = 600) => htmlToDoc(html, { width, validIds: new Set(assets.all().map((a) => a.id)), temp: false }),
   get, set, A, assets,
   /** past-email reference reader (AI 'Mail cũ' box) */
-  outlineEmail,
+  outlineEmail, readEmail, googleHas,
   /** fake connected Google accounts (localhost only) for send-loop checks */
   gmail: { add: devGmail, accounts: gmailAccounts, setActive: setActiveGmail },
   /** The open project's email HTML as sent (slices as object URLs) + the export plan, for live-text / slice checks. */

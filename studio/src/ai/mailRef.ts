@@ -4,7 +4,7 @@ import type { AiImage } from './client';
 import { relay } from './site';
 import { getSession, expired } from '../auth/core';
 
-export interface MailRefs { text: string; images: AiImage[]; count: number }
+export interface MailRefs { text: string; images: AiImage[]; count: number; /** font families their headlines / copy use, most used first */ fonts: { heading: string[]; body: string[] } }
 
 const MAX_SHOT_PIECES = 8, PIECE_H = 1600, SHOT_W = 600;
 
@@ -38,10 +38,13 @@ async function fetchHtml(url: string): Promise<string> {
 const clean = (t: string) => t.replace(/\s+/g, ' ').trim();
 
 /** The email read top to bottom as the model needs it: sections, headings, copy, images, buttons, plus colours and fonts. */
-export function outlineEmail(html: string): string {
+export function outlineEmail(html: string): string { return readEmail(html).text; }
+
+export function readEmail(html: string): { text: string; heading: string[]; body: string[] } {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   doc.querySelectorAll('script,style,noscript,head,title,meta,link').forEach((n) => n.remove());
-  const lines: string[] = []; const colors = new Map<string, number>(); const fonts = new Map<string, number>();
+  const lines: string[] = []; const colors = new Map<string, number>(); const fonts = new Map<string, number>(); const headF = new Map<string, number>(); const bodyF = new Map<string, number>();
+  const familyAt = (el: Element | null): string => { for (let e = el, i = 0; e && i < 8; e = e.parentElement, i++) { const m = /font-family:\s*([^;]+)/i.exec(e.getAttribute('style') || ''); if (m) return m[1].split(',')[0].replace(/['"]/g, '').trim(); const fa = e.getAttribute('face'); if (fa) return fa.split(',')[0].trim(); } return ''; };
   const push = (l: string) => { if (l && lines[lines.length - 1] !== l && lines.length < 160) lines.push(l); };
   const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) || 0) + 1);
   const styleOf = (el: Element) => (el.getAttribute('style') || '').toLowerCase();
@@ -60,26 +63,28 @@ export function outlineEmail(html: string): string {
     if (/^(P|H[1-6]|LI|TD|DIV|SPAN)$/.test(tag) && ![...el.children].some((c) => /^(TABLE|DIV|P|H[1-6]|TD|IMG|UL|OL|A)$/.test(c.tagName) && (c.tagName !== 'A' || !!c.closest('p,h1,h2,h3,li')))) {
       const t = clean(el.textContent || ''); if (!t) return;
       const px = fontPx(el); const kind = /^H[1-3]$/.test(tag) || px >= 22 ? 'HEADLINE' : px && px <= 12 ? 'small' : 'text';
+      const fam = familyAt(el); if (fam) count(kind === 'HEADLINE' ? headF : bodyF, fam);
       push(`${kind}: ${t.slice(0, kind === 'text' ? 220 : 120)}`); return;
     }
     for (const c of [...el.children]) walk(c);
   };
   if (doc.body) walk(doc.body);
   const top = (m: Map<string, number>, n: number) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k).join(', ');
-  return `${lines.join('\n')}\nColours used for backgrounds: ${top(colors, 8) || 'n/a'}\nFonts: ${top(fonts, 4) || 'n/a'}`.slice(0, 7000);
+  const list = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  return { text: `${lines.join('\n')}\nColours used for backgrounds: ${top(colors, 8) || 'n/a'}\nFonts: headlines ${list(headF).slice(0, 2).join(', ') || '?'} · copy ${list(bodyF).slice(0, 2).join(', ') || '?'} · all ${top(fonts, 4) || 'n/a'}`.slice(0, 7000), heading: list(headF), body: list(bodyF) };
 }
 
 /** Read the links and pack the screenshots for the prompt. Links that fail are reported, the rest still count. */
 export async function loadMailRefs(links: string[], shots: AiImage[], onStatus?: (m: string) => void): Promise<{ refs: MailRefs | null; errors: string[] }> {
-  const parts: string[] = []; const errors: string[] = [];
+  const parts: string[] = []; const errors: string[] = []; const heading: string[] = []; const body: string[] = [];
   for (const [i, url] of links.entries()) {
     onStatus?.(`Đọc mail cũ ${i + 1}/${links.length}…`);
-    try { parts.push(`PAST EMAIL ${i + 1} (${url}):\n${outlineEmail(await fetchHtml(url))}`); }
+    try { const r = readEmail(await fetchHtml(url)); parts.push(`PAST EMAIL ${i + 1} (${url}):\n${r.text}`); heading.push(...r.heading); body.push(...r.body); }
     catch (e) { errors.push(`${url}: ${(e as Error).message}`); }
   }
   const images = shots.slice(0, MAX_SHOT_PIECES);
   if (!parts.length && !images.length) return { refs: null, errors };
-  return { refs: { text: parts.join('\n\n'), images, count: parts.length + (images.length ? 1 : 0) }, errors };
+  return { refs: { text: parts.join('\n\n'), images, count: parts.length + (images.length ? 1 : 0), fonts: { heading: [...new Set(heading)], body: [...new Set(body)] } }, errors };
 }
 
 /** Prompt block: these are emails the client really sent, so the new one continues the series. */

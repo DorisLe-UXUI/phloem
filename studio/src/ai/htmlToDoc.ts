@@ -6,7 +6,7 @@
 import type { Anim, AnimKind, Color, Doc, GradStop, GroupNode, ImageNode, Node, Radii, RectNode, Shadow, TextEffect, TextNode } from '../model/types';
 import { DEFAULT_BRAND, FONTS, uid } from '../model/types';
 import { layoutText } from '../render/textLayout';
-import { ensureFonts, fontCatalogSync, googleSpec, knownFont, loadFontCatalog } from '../render/fonts';
+import { ensureFonts, extraFonts, fontCatalogSync, googleSpec, knownFont, loadFontCatalog } from '../render/fonts';
 import { renderToCanvas } from '../render/renderer';
 import { assets } from '../storage/assets';
 import { colorSvg, iconSvg, iconUrl, vectorAsset, isColorSet } from '../design/vector';
@@ -36,7 +36,7 @@ export function fontsIn(html: string): string[] {
   const low = html.toLowerCase();
   const fam = [...low.matchAll(/font-family\s*:\s*([^;"}]+)/g)].flatMap((m) => m[1].split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')));
   const extra = (fontCatalogSync() || []).filter((g) => fam.includes(g.f.toLowerCase())).map((g) => g.f);
-  return [...new Set([...FONTS.filter((f) => f.google && low.includes(f.family.toLowerCase())).map((f) => f.family), ...extra])];
+  return [...new Set([...FONTS.filter((f) => f.google && low.includes(f.family.toLowerCase())).map((f) => f.family), ...extra, ...extraFonts().filter((f) => fam.includes(f.toLowerCase()))])];
 }
 
 /** Pull the HTML document out of a model reply (```html fences, or the first <!doctype / <html / <div …). */
