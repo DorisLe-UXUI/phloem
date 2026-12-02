@@ -58,7 +58,9 @@ export function commit(next: Doc, pushHistory = true) {
   if (next === cur) return;
   next = fitHeight(next);
   if (pushHistory) history.push(cur);
-  const project: Project = s.variant === 'mobile' && s.project.mobile ? { ...s.project, mobile: next } : { ...s.project, desktop: next };
+  const frame: 'desktop' | 'mobile' = s.variant === 'mobile' && s.project.mobile ? 'mobile' : 'desktop';
+  const editedAt = { ...(s.project.editedAt || {}), [frame]: new Date().toISOString() };
+  const project: Project = frame === 'mobile' ? { ...s.project, mobile: next, editedAt } : { ...s.project, desktop: next, editedAt };
   set({ project, dirty: true });
   pruneState(next);
   scheduleSave();
@@ -854,7 +856,7 @@ export function optimize(): string[] {
 
 // ---------- variants ----------
 export function setVariant(v: Variant) { const p = get().project; if (!p) return; if (v === 'mobile' && !p.mobile) return; history.clear(); set({ variant: v, selection: [], editingText: null, enteredGroup: null }); }
-export function createMobileVariant() { const p = get().project; if (!p) return; const m = ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight); patchProject({ mobile: m }); setVariant('mobile'); toast('Đã tạo bản mobile 375px từ bản desktop. Chỉnh chữ/ảnh cho gọn.', 'ok'); }
+export function createMobileVariant() { const p = get().project; if (!p) return; const m = ops.mapNodes(ops.makeMobile(p.desktop), fixTextHeight); patchProject({ mobile: m, editedAt: { ...(p.editedAt || {}), mobile: new Date().toISOString() } }); setVariant('mobile'); toast('Đã tạo bản mobile 375px từ bản desktop. Chỉnh chữ/ảnh cho gọn.', 'ok'); }
 export function deleteMobileVariant() { patchProject({ mobile: null }); setVariant('desktop'); }
 
 // ---------- brand ----------

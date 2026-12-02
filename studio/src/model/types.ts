@@ -205,6 +205,8 @@ export interface Project {
   rowRef?: { planId: string; rowId: string };
   /** Free-form AI design source: the HTML the layers were converted from, and a hash of the converted desktop doc
    *  (unchanged doc → "AI tự chỉnh" can revise the HTML and convert again without losing hand edits). */
+  /** When each frame was last edited by hand: a mobile frame older than the desktop is not sent (it lacks the newer edits). */
+  editedAt?: { desktop?: string; mobile?: string };
   design?: { html: string; hash: string; name?: string; at: string; /** the art direction (design.ts Direction) */ dir?: unknown } | null;
   /** An AI option kept for later (Dựng bằng AI → Để dành): saved without being opened. */
   stash?: { at: string; option: number } | null;

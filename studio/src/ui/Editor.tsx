@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { get, isMobile, set, toast, useStore, type Tool } from '../store';
 import * as ops from '../model/ops';
 import * as A from '../pipeline/actions';
-import { activeProfile, providerName } from '../pipeline/exportFlow';
+import { activeProfile, providerName, staleMobile } from '../pipeline/exportFlow';
 import { CanvasView } from './CanvasView';
 import { LeftPanel } from './LeftPanel';
 import { resetBoardLayout } from './board';
@@ -130,7 +130,7 @@ function TopBar() {
         </div>
         {p.kind === 'design' ? <div class="variant"><button class="on" title="Khổ thiết kế. Đổi cỡ thần kỳ ở tab Xuất ảnh."><Icon name="fit" size={13} />{p.size?.label || 'Thiết kế'}<span class="k">{p.desktop.width}×{p.desktop.height}</span></button></div> : <div class="variant">
           <button class={s.variant === 'desktop' ? 'on' : ''} onClick={() => A.setVariant('desktop')}><Icon name="desktop" size={13} />Desktop<span class="k">{p.desktop.width}</span></button>
-          {p.mobile ? <button class={s.variant === 'mobile' ? 'on' : ''} onClick={() => A.setVariant('mobile')}><Icon name="mobile" size={13} />Mobile<span class="k">{p.mobile.width}</span></button> : <button title="Tạo bản mobile 375px" onClick={() => A.createMobileVariant()}><Icon name="plus" size={13} />Mobile</button>}
+          {p.mobile ? <button class={s.variant === 'mobile' ? 'on' : ''} onClick={() => A.setVariant('mobile')} title={staleMobile(p) ? 'Bản Mobile cũ hơn bản Desktop vừa sửa: khi xuất, email dùng bản Desktop cho điện thoại. Sửa bản Mobile để dùng lại nó.' : 'Bản mobile 375px'}><Icon name="mobile" size={13} />Mobile<span class="k">{p.mobile.width}</span>{staleMobile(p) && <span class="k" style={{ color: '#ffb020' }}>cũ</span>}</button> : <button title="Tạo bản mobile 375px" onClick={() => A.createMobileVariant()}><Icon name="plus" size={13} />Mobile</button>}
         </div>}
       </div>
       <div class="r">

@@ -127,6 +127,11 @@ export interface Exported { plan: SlicePlan; slices: ExportedSlice[]; mobile: { 
 
 function busy(label: string, done = 0, total = 0) { set({ busy: { label, done, total } }); }
 
+/** The mobile frame misses edits made to the desktop since (it is edited separately): sending it would show phones the old design. */
+export function staleMobile(p: Project): boolean {
+  const e = p.editedAt; return !!(p.mobile && e?.desktop && (!e.mobile || e.desktop > e.mobile));
+}
+
 export async function exportProject(p: Project, prof: Profile | null): Promise<Exported> {
   const format = prof?.imageFormat ?? 'JPG', scale = prof?.scale ?? 2, q = prof?.jpgQuality ?? 85; // JPG mode keeps a slice as PNG when that is smaller (flat colour, text)
   const bg = solidHex(resolveColor(p.desktop.bg, p.brand) || '#ffffff');
@@ -134,7 +139,10 @@ export async function exportProject(p: Project, prof: Profile | null): Promise<E
   const planFor = (d: Doc) => { const pl = planSlices(docToNNode(d, p.brand), { maxSliceHeight: s.maxSliceHeight, mergeRows: s.mergeRows, keep: animBlocks(d.nodes) }); return s.liveText === false ? pl : applyLiveText(pl, d, p.brand); };
   busy('Cắt & xuất ảnh…');
   // still email unless motion was asked for: no GIF (256 colours, 1x), every slice a sharp 2x picture
-  const desk = exportDocOf(p.desktop, p), mob = p.mobile ? exportDocOf(p.mobile, p) : null;
+  // latest version wins: a mobile frame older than the desktop edits is left out, phones then get the desktop scaled to fit
+  const stale = staleMobile(p);
+  if (stale) { log('Bản Mobile cũ hơn bản Desktop vừa sửa: chỉ xuất bản Desktop (tự co vừa điện thoại).'); toast('Bản Mobile chưa sửa theo bản Desktop mới nhất nên email dùng bản Desktop cho cả điện thoại. Muốn bản mobile riêng: mở Mobile và sửa theo (hoặc xoá rồi tạo lại).', 'info'); }
+  const desk = exportDocOf(p.desktop, p), mob = p.mobile && !stale ? exportDocOf(p.mobile, p) : null;
   const plan = planFor(desk);
   const raw = await exportDocSlices(desk, p.brand, plan, scale, (d, t) => busy('Cắt & xuất ảnh…', d, t));
   busy('Nén ảnh…');
