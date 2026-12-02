@@ -75,8 +75,8 @@ const CLAUDE_KEYS = [ANTHROPIC_API_KEY, process.env.ANTHROPIC_API_KEY_2 || ''].f
 const claudes = CLAUDE_KEYS.map((apiKey) => new Anthropic({ apiKey }));
 const anthropic = claudes[0] || null;
 let claudeAt = 0; // the key that last worked
-/** Errors that another key may not have: billing, auth, permission, rate limit. */
-const keyProblem = (e) => [401, 403, 429].includes(e?.status) || (e?.status === 400 && /credit balance|billing/i.test(e?.message || ''));
+/** Errors that another key may not have: billing, auth, permission, rate limit, a key not scoped to a workspace. */
+const keyProblem = (e) => [401, 403, 429].includes(e?.status) || (e?.status === 400 && /credit balance|billing|scoped to a workspace|workspace-id/i.test(e?.message || ''));
 /** Run fn(client) on the key in use, then on the other key if this one has a key problem. */
 async function withClaude(fn) {
   let last;
