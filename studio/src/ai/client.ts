@@ -5,6 +5,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { getSession, expired } from '../auth/core';
 import { get, set } from '../store';
+import { repairJson } from './jsonRepair';
 
 export interface AiImage { name: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }
 export interface AiTurn { role: 'user' | 'assistant'; text: string; images?: AiImage[]; /** PDFs (brand guidelines…), sent as document blocks */ docs?: { name: string; base64: string }[] }
@@ -244,8 +245,15 @@ export function extractJson<T = unknown>(text: string): T {
   if (!isFinite(start)) throw new Error('AI không trả về JSON.');
   const open = candidate[start], close = open === '{' ? '}' : ']';
   const end = candidate.lastIndexOf(close);
-  return JSON.parse(candidate.slice(start, end + 1)) as T;
+  try { return JSON.parse(candidate.slice(start, end + 1)) as T; }
+  catch (e) {
+    // the model's almost-JSON (a stray quote in a sentence, a trailing comma, cut off at the end): repair, then parse
+    for (const t of [candidate.slice(start, end + 1), candidate.slice(start)]) { try { return JSON.parse(repairJson(t)) as T; } catch { /* next */ } }
+    throw new BadJson((e as Error).message);
+  }
 }
+/** The AI answered, but its JSON could not be read even after repair: worth asking once more. */
+export class BadJson extends Error { constructor(m: string) { super(`AI trả về dữ liệu hỏng (${m}). Bấm lại để thử lần nữa.`); this.name = 'BadJson'; } }
 
 /** One streaming call through the relay (SSE: {t} deltas, {done}, {error}). */
 async function relayStream(relayUrl: string, model: string, maxTokens: number, req: AiRequest, onText: (text: string) => void, signal?: AbortSignal): Promise<string> {

@@ -9,3 +9,4 @@ export * from './html';
 export * from './suggestions';
 export * from './mime';
 export * from './mkt';
+export { repairJson, parseLooseJson } from '../../studio/src/ai/jsonRepair';

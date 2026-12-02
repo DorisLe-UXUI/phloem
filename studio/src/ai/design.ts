@@ -7,7 +7,7 @@ import { BRAND_PRESETS, FONTS, VIBES } from '../model/types';
 import { renderToCanvas } from '../render/renderer';
 import { assets } from '../storage/assets';
 import { ensureFonts } from '../render/fonts';
-import { askClaude, extractJson, streamClaude, type AiImage } from './client';
+import { askClaude, BadJson, extractJson, streamClaude, type AiImage } from './client';
 import { GOAL_DESC, thumbOf, type GenInput } from './generate';
 import { siteSummary } from './site';
 import { extractHtml, htmlToDoc, tokenize } from './htmlToDoc';
@@ -193,13 +193,15 @@ Return ONLY JSON:
 
 /** Three distinct directions, planned together (so they differ for real). */
 export async function planDirections(inp: GenInput, c: Ctx, images: AiImage[], signal?: AbortSignal): Promise<Direction[]> {
-  const text = await askClaude({
+  const ask = () => askClaude({
     system: `${PLAN}\n\n${HERO_RECIPES}\n\n${TRENDS}\n\nAllowed fonts: ${c.fonts}.\nPalette presets you may adapt${c.house ? ' (only when the client palette does not cover a role)' : ''}: ${c.presets}.`,
     turns: [{ role: 'user', text: `${c.brief}\n\nIMAGES (ids; attached in order):\n${c.imageLines.join('\n') || '(none — design with type, colour, shapes and icons)'}${c.house?.images.length ? `\n\nAfter the photos: ${c.house.images.length} screenshot(s) of this client's recent emails (style reference only, not usable images).` : ''}`, images: [...images, ...(c.house?.images || [])] }],
     maxTokens: 12000, effort: 'high',
   });
+  let j: { directions?: Direction[] };
+  try { j = extractJson<{ directions?: Direction[] }>(await ask()); }
+  catch (e) { if (!(e instanceof BadJson) || signal?.aborted) throw e; j = extractJson<{ directions?: Direction[] }>(await ask()); } // one more try on broken JSON
   if (signal?.aborted) throw new Error('Đã huỷ.');
-  const j = extractJson<{ directions?: Direction[] }>(text);
   const dirs = (j.directions || []).filter((d) => d && d.name && d.palette).slice(0, 3);
   if (!dirs.length) throw new Error('AI không lên được hướng thiết kế nào. Thử mô tả rõ hơn.');
   const hex = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim().toUpperCase() : d);
