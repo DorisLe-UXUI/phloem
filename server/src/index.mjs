@@ -87,6 +87,13 @@ async function withClaude(fn) {
   }
   throw last;
 }
+/** A Claude error as the relay's answer. Claude's own 401/403 mean the relay's keys are bad, not the caller's session:
+ *  never pass them on as 401, which the app reads as "signed out" and signs the user out. */
+function aiFail(e) {
+  const status = e?.status || 500;
+  if (status === 401 || status === 403) return { status: 502, error: 'API key Claude trên relay không hợp lệ hoặc đã bị thu hồi (ANTHROPIC_API_KEY trên Render). Cần dán key mới tạo ở console.anthropic.com → API Keys.' };
+  return { status, error: e?.message || String(e) };
+}
 // Unsubscribe + suppression list, open/click tracking, hosted email images, sending accounts and the server-side queue.
 const MAIL_HOOKS = {};
 const MAIL = createMail({ raw: DB.raw, secret: AUTH.secret, publicUrl: PUBLIC_URL, json, body, rawBody: raw, requireUser, throttled, hooks: MAIL_HOOKS });
@@ -273,8 +280,8 @@ async function ai(p, res) {
     if (r.stop_reason === 'refusal') return json(res, 200, { text: '', refused: true });
     json(res, 200, { text: r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), usage: r.usage });
   } catch (e) {
-    const status = e?.status || 500;
-    json(res, status, { error: e?.message || String(e) });
+    const { status, error } = aiFail(e);
+    json(res, status, { error });
   }
 }
 
@@ -308,7 +315,7 @@ async function aiStream(p, req, res) {
     if (final.stop_reason === 'refusal') send({ error: 'Claude từ chối yêu cầu này.', refused: true });
     else send({ done: true, stop: final.stop_reason, usage: final.usage });
   } catch (e) {
-    if (!res.writableEnded) send({ error: e?.message || String(e), status: e?.status || 500 });
+    if (!res.writableEnded) { const f = aiFail(e); send({ error: f.error, status: f.status }); }
   } finally {
     clearInterval(ping);
     try { res.end(); } catch { /* gone */ }
