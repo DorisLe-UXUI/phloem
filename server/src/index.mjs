@@ -186,6 +186,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith('/db/')) return await dbRoute(url, req, res);
     if (url.pathname === '/site' && req.method === 'POST') { if (!gate(req, res)) return; return await siteRoute(await body(req), res); }
     if (url.pathname === '/drive' && req.method === 'POST') { if (!gate(req, res)) return; try { const p = await body(req); const files = await listDrive(String(p?.url || ''), async (u) => (await safeGet(u, { accept: 'text/html', limit: 3 * 1024 * 1024, timeout: 15_000, truncate: true })).buf.toString('utf8')); return json(res, 200, { files }); } catch (e) { return json(res, e.status || 502, { error: e.message }); } }
+    // a past email's web view (Klaviyo/Mailchimp "view in browser" link): the studio outlines it for the AI designer
+    if (url.pathname === '/mailref' && req.method === 'POST') { if (!gate(req, res)) return; try { const p = await body(req); const { type, buf } = await safeGet(String(p?.url || ''), { accept: 'text/html,*/*;q=0.5', limit: 3 * 1024 * 1024, timeout: 20_000, truncate: true }); if (!/html|text\//.test(type)) return json(res, 415, { error: `link không phải trang email (${type})` }); return json(res, 200, { html: buf.toString('utf8') }); } catch (e) { return json(res, e.status || 502, { error: e.message }); } }
     if (url.pathname === '/csv' && req.method === 'POST') { if (!gate(req, res)) return; return await csvRoute(await body(req), res); }
     if (url.pathname === '/pixabay' && req.method === 'GET') { if (!gate(req, res)) return; return await pixabay(url.searchParams, res); }
     if (url.pathname === '/image' && req.method === 'GET') { if (!gate(req, res)) return; return await imageRoute(url.searchParams.get('url') || '', res); }

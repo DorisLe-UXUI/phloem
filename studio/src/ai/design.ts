@@ -13,6 +13,7 @@ import { siteSummary } from './site';
 import { extractHtml, htmlToDoc, tokenize } from './htmlToDoc';
 import { loadFluent3d } from '../design/library';
 import { houseBlock, houseStyleOf, type HouseStyle } from './clientStyle';
+import { refsBlock, type MailRefs } from './mailRef';
 
 export interface Palette { bg: string; surface: string; ink: string; muted: string; primary: string; accent: string; onPrimary: string; line: string }
 export interface Direction {
@@ -132,7 +133,7 @@ Return the COMPLETE revised HTML document in one \`\`\`html block. No commentary
 
 // ---------------------------------------------------------------------------------------------------------------
 
-interface Ctx { lang: 'vi' | 'en'; brief: string; imageLines: string[]; thumbs: Map<string, AiImage>; validIds: Set<string>; fonts: string; presets: string; house: HouseStyle | null }
+interface Ctx { lang: 'vi' | 'en'; brief: string; imageLines: string[]; thumbs: Map<string, AiImage>; validIds: Set<string>; fonts: string; presets: string; house: HouseStyle | null; refs: MailRefs | null }
 
 /** Trends the user can ask for in Dựng bằng AI ('' = the AI picks what suits the brand). */
 export const TREND_OPTIONS: { id: string; label: string; brief: string }[] = [
@@ -167,6 +168,7 @@ async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }>
   const trend = TREND_OPTIONS.find((t) => t.id && t.id === inp.trend);
   const brief = [
     houseBlock(inp.house),
+    refsBlock(inp.refs),
     trend ? `TREND THE USER WANTS: ${trend.brief} All three directions build on it in different ways (vary concept and composition)${inp.house ? ', inside the client house style' : ''}.` : '',
     inp.site ? `WEBSITE PROFILE (read by Phloem):\n${siteSummary(inp.site, inp.webBrand || {})}` : '',
     inp.webBrand ? `Brand colours from the website: primary ${inp.webBrand.primary}, accent ${inp.webBrand.accent}, ink ${inp.webBrand.ink}, background ${inp.webBrand.bg}.` : '',
@@ -179,7 +181,7 @@ async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }>
     `Raw content (headlines, products, prices, links, dates, codes):\n${inp.content || '(none — write sensible copy for this email type, no invented numbers)'}`,
     `COPY LANGUAGE: ${lang === 'en' ? 'English (natural, concise marketing English)' : 'Vietnamese (tiếng Việt tự nhiên, đúng chính tả, có dấu)'}`,
   ].filter(Boolean).join('\n\n');
-  return { ctx: { lang, brief, imageLines, thumbs, validIds: new Set(ids), fonts, presets, house: inp.house || null }, images };
+  return { ctx: { lang, brief, imageLines, thumbs, validIds: new Set(ids), fonts, presets, house: inp.house || null, refs: inp.refs || null }, images };
 }
 
 const PLAN = `You are the creative director of a top design studio. Plan THREE email designs for the brief: three genuinely different art directions (different concept, composition, mood and type — not colour swaps), each one right for this brand and goal. If a website profile is given, all three must feel like that brand's own team made them (its colours, its voice); still vary concept and composition.
@@ -195,7 +197,7 @@ Return ONLY JSON:
 export async function planDirections(inp: GenInput, c: Ctx, images: AiImage[], signal?: AbortSignal): Promise<Direction[]> {
   const ask = () => askClaude({
     system: `${PLAN}\n\n${HERO_RECIPES}\n\n${TRENDS}\n\nAllowed fonts: ${c.fonts}.\nPalette presets you may adapt${c.house ? ' (only when the client palette does not cover a role)' : ''}: ${c.presets}.`,
-    turns: [{ role: 'user', text: `${c.brief}\n\nIMAGES (ids; attached in order):\n${c.imageLines.join('\n') || '(none — design with type, colour, shapes and icons)'}${c.house?.images.length ? `\n\nAfter the photos: ${c.house.images.length} screenshot(s) of this client's recent emails (style reference only, not usable images).` : ''}`, images: [...images, ...(c.house?.images || [])] }],
+    turns: [{ role: 'user', text: `${c.brief}\n\nIMAGES (ids; attached in order):\n${c.imageLines.join('\n') || '(none — design with type, colour, shapes and icons)'}${c.house?.images.length ? `\n\nAfter the photos: ${c.house.images.length} screenshot(s) of this client's recent emails (style reference only, not usable images).` : ''}${c.refs?.images.length ? `\n\nThen ${c.refs.images.length} screenshot piece(s) of past emails the user gave (follow their structure).` : ''}`, images: [...images, ...(c.house?.images || []), ...(c.refs?.images || [])] }],
     maxTokens: 12000, effort: 'high',
   });
   let j: { directions?: Direction[] };
@@ -241,10 +243,10 @@ function picks(c: Ctx, d: Direction, max = 8): AiImage[] {
 
 /** The designer writes the HTML, streaming (onHtml gets the partial document for a live preview). */
 export async function drawDirection(c: Ctx, d: Direction, onHtml: (html: string) => void, signal?: AbortSignal): Promise<string> {
-  const imgs = picks(c, d); const ref = c.house?.images || [];
+  const imgs = picks(c, d); const ref = [...(c.house?.images || []), ...(c.refs?.images || [])];
   const text = await streamClaude({
     system: `${DESIGN_CRAFT}\n\n${DESIGN_TECH}\n\nAllowed fonts (font-family values, exact spelling): ${c.fonts}.`,
-    turns: [{ role: 'user', text: `${c.brief}\n\n${dirText(d)}\n\nIMAGE LIST (data-img ids; the attached images are the first ${imgs.length} of the direction's picks, in order):\n${c.imageLines.join('\n') || '(no images: build the visuals with type, colour, SVG shapes, icons and stickers)'}${ref.length ? `\n\nThe last ${ref.length} attachment(s) are screenshots of this client's recent emails: match their family look (type, colour roles, logo/header and footer treatment, buttons), not their layout.` : ''}\n\nDesign and code this email now.`, images: [...imgs, ...ref] }],
+    turns: [{ role: 'user', text: `${c.brief}\n\n${dirText(d)}\n\nIMAGE LIST (data-img ids; the attached images are the first ${imgs.length} of the direction's picks, in order):\n${c.imageLines.join('\n') || '(no images: build the visuals with type, colour, SVG shapes, icons and stickers)'}${ref.length ? `\n\nThe last ${ref.length} attachment(s) are screenshots of this client's past emails${c.refs ? ' (the user\'s references: follow their section order and layout patterns as well as their look, per PAST EMAILS above)' : ': match their family look (type, colour roles, logo/header and footer treatment, buttons), not their layout'}.` : ''}\n\nDesign and code this email now.`, images: [...imgs, ...ref] }],
     maxTokens: 32000, effort: 'high',
   }, (t) => onHtml(extractHtml(t)), signal);
   const html = extractHtml(text);

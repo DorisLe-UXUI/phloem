@@ -8,7 +8,8 @@ import { get, set, toast, useStore } from '../store';
 import * as A from '../pipeline/actions';
 import { brandForPalette, brandForVariant, generateVariants, variantToDoc, type GenInput, type Variant } from '../ai/generate';
 import { ensureFonts } from '../render/fonts';
-import { aiTransport, type AiTransport } from '../ai/client';
+import { aiTransport, type AiImage, type AiTransport } from '../ai/client';
+import { loadMailRefs, shotPieces } from '../ai/mailRef';
 import { designEmail, docHash, redrawDirection, TREND_OPTIONS, type DesignVariant } from '../ai/design';
 import { houseStyleOf, type HouseStyle } from '../ai/clientStyle';
 import { coldLetters, letterDoc, letterText, type ColdLetter } from '../ai/cold';
@@ -117,6 +118,14 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
   const file = useRef<HTMLInputElement>(null);
   const logoFile = useRef<HTMLInputElement>(null);
   const [siteBusy, setSiteBusy] = useState('');
+  // past emails the client sent: links (kept for next time) and screenshots (this session only)
+  const [refLinks, setRefLinks0] = useState(() => { try { return localStorage.getItem('phloem.ai.refLinks') || ''; } catch { return ''; } });
+  const setRefLinks = (v: string) => { setRefLinks0(v); try { localStorage.setItem('phloem.ai.refLinks', v); } catch { /* ignore */ } };
+  const [refShots, setRefShots] = useState<{ id: string; url: string; pieces: AiImage[] }[]>([]);
+  const refFile = useRef<HTMLInputElement>(null);
+  const refHover = useRef(false);
+  const addShots = async (files: File[]) => { const add: { id: string; url: string; pieces: AiImage[] }[] = []; for (const f of files) { if (!f.type.startsWith('image/')) continue; try { add.push({ id: uid(), url: URL.createObjectURL(f), pieces: await shotPieces(f, `past-email-shot-${refShots.length + add.length + 1}`) }); } catch { /* skip unreadable */ } } if (add.length) { setRefShots((r) => [...r, ...add]); toast(`Đã thêm ${add.length} ảnh chụp mail cũ.`, 'ok'); } };
+  const refUrls = () => refLinks.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x)).slice(0, 4);
   const [siteErr, setSiteErr] = useState('');
   useEffect(() => { void aiTransport().then(setTransport); return assets.onChange(() => bump((n) => n + 1)); }, []);
   // Products handed over from Kho hàng: import their photos, pin them as the email's subject.
@@ -138,7 +147,7 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
   /** One clean URL: a link pasted twice ("https://a.com/https://a.com/") or with spaces becomes the last full link. */
   const cleanUrl = (v: string) => { const parts = v.trim().split(/(?=https?:\/\/)/i).map((x) => x.trim()).filter(Boolean); const u = (parts.length ? parts[parts.length - 1] : v.trim()).replace(/\s+/g, ''); return u && !/^https?:\/\//i.test(u) ? `https://${u}` : u; };
   useEffect(() => {
-    const h = (e: ClipboardEvent) => { const t = e.target as HTMLElement | null; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const files = Array.from(e.clipboardData?.files || []); if (files.some((f) => f.type.startsWith('image/'))) { e.preventDefault(); void addFiles(files); } };
+    const h = (e: ClipboardEvent) => { const t = e.target as HTMLElement | null; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return; const files = Array.from(e.clipboardData?.files || []); if (files.some((f) => f.type.startsWith('image/'))) { e.preventDefault(); if (refHover.current) void addShots(files); else void addFiles(files); } };
     window.addEventListener('paste', h); return () => window.removeEventListener('paste', h);
   }, []);
   const upd = (patch: Partial<GenInput> | ((f: GenInput) => Partial<GenInput>)) => setForm((f) => { const n = { ...f, ...(typeof patch === 'function' ? patch(f) : patch) }; try { localStorage.setItem(LS, JSON.stringify({ ...n, imageIds: [], site: null, logoAssetId: null, logoLightAssetId: null, products: [] })); } catch { /* ignore */ } return n; });
@@ -177,6 +186,11 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
         const r = await analyzeNow(); if (r) input = r;
       }
       input = { ...input, house: useHouse ? house || null : null };
+      if (refUrls().length || refShots.length) {
+        const { refs, errors } = await loadMailRefs(refUrls(), refShots.flatMap((x) => x.pieces), setStage);
+        if (errors.length) toast(`Không đọc được ${errors.length} link mail cũ: ${errors[0]}`.slice(0, 220), 'err');
+        input = { ...input, refs };
+      }
       if (input.goal === 'cold') { setLetters([]); setLetters(await coldLetters(input, setStage)); return; }
       await document.fonts.ready;
       if (mode === 'design') {
@@ -343,6 +357,17 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
             <span class="small muted">· {form.site.images.length} ảnh · {form.site.headings.length} tiêu đề{form.site.products?.length ? ` · ${form.site.products.length} sản phẩm (${form.site.platform})` : ''}</span>
           </div>
         )}
+      </div>
+      <div class="card" onMouseEnter={() => { refHover.current = true; }} onMouseLeave={() => { refHover.current = false; }}>
+        <div class="row"><Icon name="mail" /><b class="grow">Mail cũ của khách</b>{(refUrls().length > 0 || refShots.length > 0) && <span class="chip on">AI theo {refUrls().length + refShots.length} mail cũ</span>}</div>
+        <div class="small muted">Dán link "xem trên trình duyệt" của mail đã gửi (Klaviyo, Mailchimp…), mỗi dòng một link, hoặc thêm ảnh chụp mail. AI sẽ giữ trình tự các phần, bố cục, header/footer và kiểu nút như các mail trước, chỉ viết nội dung mới.</div>
+        <TextArea value={refLinks} rows={2} placeholder="https://… (mỗi dòng một link, tối đa 4)" onInput={setRefLinks} onCommit={setRefLinks} />
+        <div class="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+          {refShots.map((x) => <span key={x.id} style={{ position: 'relative', display: 'inline-block' }}><img src={x.url} alt="" style={{ width: 56, height: 72, objectFit: 'cover', objectPosition: 'top', borderRadius: 6, border: '1px solid var(--line)' }} /><button title="Bỏ ảnh này" onClick={() => setRefShots((r) => r.filter((y) => y.id !== x.id))} style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 9, padding: 0, lineHeight: '16px', fontSize: 11 }}>×</button></span>)}
+          <Btn sm icon="image" onClick={() => refFile.current?.click()}>Thêm ảnh chụp mail</Btn>
+          <span class="small muted">hoặc rê chuột vào khung này rồi dán ảnh (⌘V)</span>
+          <input ref={refFile} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { const fs = Array.from((e.target as HTMLInputElement).files || []); void addShots(fs); (e.target as HTMLInputElement).value = ''; }} />
+        </div>
       </div>
       {form.products && form.products.length > 0 && <div class="check info"><span class="lv">KHO</span><span class="m">{form.products.length} sản phẩm từ kho hàng sẽ là trọng tâm email: {form.products.slice(0, 4).map((p) => p.name).join(', ')}{form.products.length > 4 ? '…' : ''}. <a onClick={() => upd({ products: [] })} style={{ cursor: 'pointer', textDecoration: 'underline' }}>Bỏ</a></span></div>}
       <div class="grid3">

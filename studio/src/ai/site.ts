@@ -51,7 +51,7 @@ export function linksFromSite(p: SiteProfile): NonNullable<Brand['links']> {
 }
 export interface SiteProduct { name: string; price: string; compareAt: string; type: string; url: string; image: string; assetId?: string | null }
 
-function relay(): { url: string; headers: Record<string, string> } | null {
+export function relay(): { url: string; headers: Record<string, string> } | null {
   const s = get().settings; const url = (s.relayUrl || '').replace(/\/$/, '');
   if (!url) return null;
   const ses = getSession();

@@ -162,7 +162,9 @@ export function applyLiveText(plan: SlicePlan, doc: Doc, brand: Brand): SlicePla
   let index = 0; const slices: Slice[] = [];
   rows.forEach((row, ri) => row.cells.forEach((c, ci) => {
     c.key = `r${ri}c${ci}`; c.index = index++; delete c.text;
-    if (c.keep === undefined) {
+    // only full-width bands: in a row of several cells a fallback font that wraps one more line makes that cell taller
+    // than its picture neighbours, and the row tears (gaps, dark bars in dark mode, words split in narrow columns)
+    if (c.keep === undefined && row.cells.length === 1) {
       const area = { x: c.x, y: c.y, w: c.w, h: c.h };
       const got = contentOf(area, leaves, doc, brand);
       if (got) c.text = { bg: got.bg, runs: got.texts.map((t) => runOf(t, bounds(t), area, brand)) } satisfies LiveText;

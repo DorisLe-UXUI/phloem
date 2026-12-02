@@ -132,7 +132,7 @@ test('html: live-text slices come out as real text in a painted cell, linked, wi
   const html = buildEmailHtml({ plan, images, title: 'T', preheader: '', includePreheader: false, fullDocument: true, fontLinks: ['https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro&display=swap'] });
   assert.ok(html.includes('Huỷ đăng ký &lt;ngay&gt;'), 'escaped live text');
   assert.ok(!html.includes(`${target.key}.png`) && !html.includes(`${quiet.key}.png`), 'no picture for live slices');
-  assert.match(html, /bgcolor="#f4f1ea"[^>]*><div style="margin:0;padding:2px 0px 0 0px;font-family:'Be Vietnam Pro', Helvetica, Arial, sans-serif;font-size:12px;font-weight:400;color:#8a8a8a;line-height:17px;mso-line-height-rule:exactly;text-align:center;">/);
+  assert.match(html, /bgcolor="#f4f1ea"[^>]*><div style="margin:0;padding:2px 0px 0 0px;white-space:nowrap;font-family:'Be Vietnam Pro', Helvetica, Arial, sans-serif;font-size:12px;font-weight:400;color:#8a8a8a;line-height:17px;mso-line-height-rule:exactly;text-align:center;">/);
   assert.match(html, /<a href="https:\/\/shop\.test\/unsub"[^>]*style="color:#8a8a8a;text-decoration:underline;">Huỷ đăng ký/);
   assert.ok(html.includes('fonts.googleapis.com/css2?family=Be+Vietnam+Pro'), 'web font link in the head');
   assert.match(html, new RegExp(`height="${Math.round(quiet.h)}"`), 'an empty live slice keeps its height');

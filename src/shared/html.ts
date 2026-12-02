@@ -84,7 +84,9 @@ function liveTd(s: Slice, t: LiveText, href: string | null, widthAttr = '', widt
       const inner = href ? `<a href="${esc(href)}" target="_blank" rel="noopener" style="color:${color};text-decoration:${r.underline ? 'underline' : 'none'};">${body}</a>` : body;
       return ln.length === 1 ? inner : `${gap}<span style="${runCss(r)}${r.underline && !href ? 'text-decoration:underline;' : ''}">${inner}</span>`;
     };
-    const css = `margin:0;padding:${top}px ${right}px 0 ${left}px;${runCss(first).replace(/font-size:[^;]+;/, `font-size:${size}px;`)}line-height:${lh}px;mso-line-height-rule:exactly;text-align:${first.align};${ln.length === 1 && first.underline && !href ? 'text-decoration:underline;' : ''}`;
+    // a one-line label stays one line in any font (a wider fallback must not split "shop" into "sho/p")
+    const oneLine = ln.every((r) => !/\n/.test(r.text) && r.h < r.size * r.lineHeight * 1.6);
+    const css = `margin:0;padding:${top}px ${oneLine ? 0 : right}px 0 ${left}px;${oneLine ? 'white-space:nowrap;' : ''}${runCss(first).replace(/font-size:[^;]+;/, `font-size:${size}px;`)}line-height:${lh}px;mso-line-height-rule:exactly;text-align:${first.align};${ln.length === 1 && first.underline && !href ? 'text-decoration:underline;' : ''}`;
     y = Math.max(y, lineBottom);
     return `<div style="${css}">${ln.map(piece).join('')}</div>`;
   });
