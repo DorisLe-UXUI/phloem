@@ -2,6 +2,7 @@
 // weigh the text/image ratio, screen readers and search read it, it stays sharp at any zoom). Conservative on purpose:
 // only paragraphs up to 24px, no effects, no rotation, nothing else drawn in that area; display type stays a picture.
 // Paragraph bands inside bigger slices (a section mixing pictures and copy) are carved out so the copy can go live.
+import { isUploadedFont } from '../render/fonts';
 import type { LiveText, LiveTextRun, Slice, SlicePlan, SliceRow } from '../../../src/shared/types';
 import type { Brand, Doc, Node, RectNode, TextNode } from '../model/types';
 import { FONTS, resolveColor } from '../model/types';
@@ -25,6 +26,7 @@ let liveBrand: Brand | null = null; // the brand being exported (font tokens res
  *  sizes and decorative faces (wordmarks, badges) keep their pixels: a fallback font would change their look. */
 function liveable(n: TextNode): boolean {
   if (n.fontSize > MAX_LIVE || n.effect || n.rotate || n.blur || n.opacity < 0.99 || n.anim || n.strike || !n.text.trim()) return false;
+  if (isUploadedFont(liveBrand ? familyOf(n, liveBrand) : n.fontFamily)) return false; // a brand file no inbox has: keep the pixels
   const cat = FONTS.find((f) => f.family === (liveBrand ? familyOf(n, liveBrand) : n.fontFamily))?.cat || 'sans';
   if ((cat === 'display' || cat === 'script' || cat === 'rounded') && n.fontSize > 14) return false;
   return n.fontWeight < 700 || n.fontSize <= 16;

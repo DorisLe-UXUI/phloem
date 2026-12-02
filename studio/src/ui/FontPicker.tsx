@@ -2,7 +2,8 @@
 // by kind, each name previewed in its own face (only the glyphs of the name are fetched until the font is picked).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { FONTS } from '../model/types';
-import { ensureFont, loadFontCatalog, previewFont, type GFont } from '../render/fonts';
+import { addFontFile, ensureFont, loadFontCatalog, previewFont, removeFont, uploadedFonts, type GFont } from '../render/fonts';
+import { toast, useStore } from '../store';
 import { Icon } from './icons';
 
 type Kind = 'all' | 'sans' | 'serif' | 'display' | 'script' | 'mono';
@@ -16,6 +17,10 @@ export function FontPicker({ value, onChange, extra = [] }: { value: string; onC
   const [cat, setCat] = useState<GFont[]>([]);
   const [n, setN] = useState(60);
   const box = useRef<HTMLDivElement>(null);
+  const fileIn = useRef<HTMLInputElement>(null);
+  useStore(); // re-render when a brand font is added
+  const mine = uploadedFonts().filter((u) => !q.trim() || u.family.toLowerCase().includes(q.trim().toLowerCase()));
+  const upload = async (files: File[]) => { let last = ''; for (const f of files) { try { last = await addFontFile(f); } catch (e) { toast((e as Error).message, 'err'); } } if (last) { toast(`Đã thêm font ${files.length > 1 ? `${files.length} file` : last}. Font nằm ở đầu danh sách.`, 'ok'); onChange(last); } };
   useEffect(() => { if (open && !cat.length) void loadFontCatalog().then(setCat); }, [open]);
   useEffect(() => { if (!open) return; const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); }; window.addEventListener('mousedown', h); return () => window.removeEventListener('mousedown', h); }, [open]);
   useEffect(() => setN(60), [q, kind]);
@@ -36,6 +41,9 @@ export function FontPicker({ value, onChange, extra = [] }: { value: string; onC
           <input class="in" autoFocus placeholder={`Tìm trong ${all.length} font…`} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
           <div class="fp-kinds">{KINDS.map((k) => <button key={k.v} class={`chip ${kind === k.v ? 'on' : ''}`} onClick={() => setKind(k.v)}>{k.label}</button>)}</div>
           <div class="fp-list" onScroll={(e) => { const el = e.currentTarget; if (el.scrollTop + el.clientHeight > el.scrollHeight - 200 && n < list.length) setN(n + 60); }}>
+            <div class="fp-up"><button class="fp-item" onClick={() => fileIn.current?.click()} style={{ fontFamily: 'system-ui' }}><span>＋ Tải font thương hiệu lên (.woff2 .otf .ttf)</span><em>chuẩn 100%</em></button>
+              <input ref={fileIn} type="file" accept=".woff2,.woff,.otf,.ttf" multiple style={{ display: 'none' }} onChange={(e) => { const fs = Array.from((e.target as HTMLInputElement).files || []); (e.target as HTMLInputElement).value = ''; void upload(fs); }} /></div>
+            {kind === 'all' && mine.map((u) => <button key={u.family} class={`fp-item ${value === u.family ? 'on' : ''}`} onClick={() => { onChange(u.family); setOpen(false); }} style={{ fontFamily: `'${u.family}', system-ui` }}><span>{u.family}</span><em style={{ fontFamily: 'system-ui' }} title="Font đã tải lên máy này. Bấm × để gỡ." onClick={(e) => { e.stopPropagation(); void removeFont(u.family); }}>đã tải lên ×</em></button>)}
             {!q && kind === 'all' && extra.map((e) => <button key={e.v} class={`fp-item ${value === e.v ? 'on' : ''}`} onClick={() => { onChange(e.v); setOpen(false); }}><span>{e.label}</span><em>thương hiệu</em></button>)}
             {list.slice(0, n).map((x) => <FontRow key={x.f} family={x.f} star={x.star} vi={x.vi} on={value === x.f} pick={() => { ensureFont(x.f); onChange(x.f); setOpen(false); }} />)}
             {!list.length && <div class="dim small" style={{ padding: 10 }}>{cat.length ? 'Không có font nào khớp.' : 'Đang tải danh sách font…'}</div>}

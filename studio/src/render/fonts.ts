@@ -25,6 +25,7 @@ export const fontCatalogSync = () => catalog;
 /** Google css2 family spec for a font: Phloem's curated list first, then the catalog's real weights (a weight the font
  *  lacks makes Google refuse the whole request). */
 export function googleSpec(family: string): string | null {
+  if (uploaded.has(family.toLowerCase())) return null;
   const def = FONTS.find((f) => f.family === family);
   if (def) return def.google || null;
   const g = catalog?.find((x) => x.f === family);
@@ -33,7 +34,7 @@ export function googleSpec(family: string): string | null {
 }
 
 export function ensureFont(family: string) {
-  if (!family || loaded.has(family) || /^(brand|heading|Helvetica|Georgia|Courier New|Arial|system-ui)$/i.test(family)) return;
+  if (!family || loaded.has(family) || uploaded.has(family.toLowerCase()) || /^(brand|heading|Helvetica|Georgia|Courier New|Arial|system-ui)$/i.test(family)) return;
   if (!FONTS.some((f) => f.family === family) && !catalog) { void loadFontCatalog().then(() => ensureFont(family)); return; }
   const spec = googleSpec(family); if (!spec) return;
   loaded.add(family);
@@ -80,8 +81,59 @@ export function googleHas(name: string): Promise<string | null> {
 /** The exact family name when Phloem can load it (curated list, Google catalog, or a brand font found on Google), else null. */
 export function knownFont(name: string): string | null {
   const low = name.trim().toLowerCase();
-  return FONTS.find((f) => f.family.toLowerCase() === low)?.family || catalog?.find((f) => f.f.toLowerCase() === low)?.f || [...extra].find((f) => f.toLowerCase() === low) || null;
+  return uploaded.get(low)?.family || FONTS.find((f) => f.family.toLowerCase() === low)?.family || catalog?.find((f) => f.f.toLowerCase() === low)?.f || [...extra].find((f) => f.toLowerCase() === low) || null;
 }
 export const extraFonts = () => [...extra];
 
 export function ensureFonts(families: string[]) { for (const f of new Set(families)) ensureFont(f); }
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Brand fonts uploaded by the user (the client's licensed files: Gliker, El Camino…). Kept in the Cache API on this
+// device, registered with document.fonts at start, drawn on the canvas and in exported slices exactly.
+
+export interface UploadedFont { family: string; url: string; file: string }
+const CACHE = 'phloem-brand-fonts';
+const uploaded = new Map<string, UploadedFont>(); // lower-case family → font
+export const uploadedFonts = (): UploadedFont[] => [...uploaded.values()];
+export const isUploadedFont = (family: string) => uploaded.has(family.trim().toLowerCase());
+/** "Gliker-BoldCondensed.woff2" → "Gliker Bold Condensed" */
+export function familyFromFile(name: string): string {
+  return name.replace(/\.(woff2?|otf|ttf)$/i, '').replace(/[-_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+}
+async function register(family: string, blob: Blob, file: string): Promise<void> {
+  const buf = await blob.arrayBuffer();
+  const face = new FontFace(family, buf);
+  await face.load();
+  document.fonts.add(face);
+  uploaded.set(family.toLowerCase(), { family, url: URL.createObjectURL(blob), file });
+  loaded.add(family);
+  set((st) => ({ fontsLoaded: st.fontsLoaded + 1 }));
+}
+/** Add a font file; returns its family name. Throws when the file is not a font the browser can read. */
+export async function addFontFile(file: File, family = familyFromFile(file.name)): Promise<string> {
+  if (!/\.(woff2?|otf|ttf)$/i.test(file.name)) throw new Error('Chỉ nhận file font .woff2, .woff, .otf, .ttf');
+  try { await register(family, file, file.name); } catch { throw new Error(`Không đọc được font ${file.name}`); }
+  try { const c = await caches.open(CACHE); await c.put(new Request(`/brand-font/${encodeURIComponent(family)}`), new Response(file, { headers: { 'x-file': encodeURIComponent(file.name) } })); } catch { /* not kept after reload */ }
+  return family;
+}
+export async function removeFont(family: string): Promise<void> {
+  uploaded.delete(family.toLowerCase());
+  try { const c = await caches.open(CACHE); await c.delete(new Request(`/brand-font/${encodeURIComponent(family)}`)); } catch { /* ignore */ }
+  set((st) => ({ fontsLoaded: st.fontsLoaded + 1 }));
+}
+/** Register every saved brand font (call once at start). */
+export async function loadUploadedFonts(): Promise<void> {
+  try {
+    const c = await caches.open(CACHE);
+    for (const req of await c.keys()) {
+      const fam = decodeURIComponent(new URL(req.url).pathname.replace(/^\/brand-font\//, ''));
+      const res = await c.match(req); if (!res) continue;
+      try { await register(fam, await res.blob(), decodeURIComponent(res.headers.get('x-file') || fam)); } catch { /* skip broken */ }
+    }
+  } catch { /* no Cache API */ }
+}
+/** @font-face rules for uploaded fonts a document uses (same-origin frames can read the blob URLs). */
+export function uploadedFontCss(families: string[]): string {
+  return families.map((f) => uploaded.get(f.toLowerCase())).filter(Boolean).map((u) => `@font-face{font-family:'${u!.family.replace(/'/g, '')}';src:url(${u!.url});font-display:block}`).join('\n');
+}

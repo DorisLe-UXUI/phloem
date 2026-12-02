@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { App } from './ui/App';
-import { ensureFonts } from './render/fonts';
+import { ensureFonts, loadUploadedFonts } from './render/fonts';
 import { assets } from './storage/assets';
 import { refreshProjects, restoreSession } from './pipeline/actions';
 import * as A from './pipeline/actions';
@@ -14,6 +14,7 @@ import { resumeOnBoot } from './pipeline/resume';
 if (get().app === 'mkt') startRouter(); // Phloem MKT: same bundle, routes in the URL fragment
 
 ensureFonts(['Inter']);
+void loadUploadedFonts();
 void assets.ready.then(async () => {
   set({ settings: get().settings }); // persist defaults so the landing page sees the relay URL
   await (await import('./ai/local')).receiveSession(); // the copy served by the local AI bridge, opened from the public site

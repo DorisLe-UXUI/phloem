@@ -6,7 +6,7 @@ import type { Brand, Doc, EmailFields, Project, Vibe } from '../model/types';
 import { BRAND_PRESETS, FONTS, VIBES } from '../model/types';
 import { renderToCanvas } from '../render/renderer';
 import { assets } from '../storage/assets';
-import { ensureFonts, fontCatalogSync, googleHas, loadFontCatalog } from '../render/fonts';
+import { ensureFonts, fontCatalogSync, googleHas, loadFontCatalog, uploadedFonts } from '../render/fonts';
 import { askClaude, BadJson, extractJson, streamClaude, type AiImage } from './client';
 import { GOAL_DESC, thumbOf, type GenInput } from './generate';
 import { siteSummary } from './site';
@@ -167,7 +167,10 @@ async function brandType(inp: GenInput, lang: 'vi' | 'en'): Promise<BrandType> {
   // brand faces that are not on Google Fonts, with the Google family that reads the same (picked by eye with the team)
   const LOOKALIKE: [RegExp, string][] = [[/^gliker/i, 'Lilita One']];
   const alike = (xs: string[]) => xs.map((x) => LOOKALIKE.find(([re]) => re.test(x.trim()))?.[1]).find((g): g is string => !!g && viOk(g));
-  const heading = (await first(hRaw)) || alike(hRaw.slice(0, 2)), body = await first(bRaw);
+  // the brand's own files uploaded in Phloem win: "Gliker" in the CSS matches an uploaded "Gliker Bold Condensed"
+  const up = uploadedFonts().map((u) => u.family);
+  const own = (xs: string[]) => { for (const x of xs.slice(0, 4)) { const k = x.toLowerCase().replace(/[^a-z0-9]/g, ''); if (!k) continue; const hit = up.find((u) => u.toLowerCase().replace(/[^a-z0-9]/g, '').startsWith(k)); if (hit) return hit; } return undefined; };
+  const heading = own(hRaw) || (await first(hRaw)) || alike(hRaw.slice(0, 2)), body = own(bRaw.filter((x) => x !== hRaw[0])) || await first(bRaw);
   const shots = (inp.refs?.images.length || 0) > 0 || (inp.house?.images.length || 0) > 0, logo = !!inp.logoAssetId;
   const L: string[] = [];
   if (hRaw.length || bRaw.length) {
@@ -175,6 +178,7 @@ async function brandType(inp: GenInput, lang: 'vi' | 'en'): Promise<BrandType> {
     if (heading || body) L.push(`On Google Fonts, so every direction uses them exactly: ${heading ? `heading "${heading}"` : ''}${heading && body ? ', ' : ''}${body ? `body "${body}"` : ''}.`);
     if (!heading || !body) L.push(`${!heading && !body ? 'These are' : 'The other one is'} the brand's own face${lang === 'vi' ? ' (or lacks Vietnamese)' : ''}: use the closest Google Fonts family by look (width, weight, contrast, quirks), any Google Fonts family, exact name.`);
   }
+  if (up.length) L.push(`The client's own font files are installed (use them for the matching roles — they are exact, nothing else is): ${up.join(', ')}.`);
   if (logo || shots) L.push(`Headlines must look like the brand's own lettering: compare with the ${[logo ? 'LOGO' : '', shots ? 'past-email screenshots' : ''].filter(Boolean).join(' and ')} (a condensed hand-drawn logo wants a condensed hand-drawn display face, not a geometric sans; a serif wordmark wants a serif). ${!hRaw.length && shots ? 'Identify the type in the screenshots and name the closest Google Fonts family.' : ''}`);
   return { text: L.join(' ').trim(), heading, body };
 }
@@ -190,7 +194,8 @@ async function buildCtx(inp: GenInput): Promise<{ ctx: Ctx; images: AiImage[] }>
     imageLines.push(`- "${id}": ${m.name} · ${m.w}×${m.h}px${role}`);
   }
   const type = await brandType(inp, lang);
-  const fonts = `${[type.heading, type.body].filter(Boolean).map((f) => `${f} (the brand's)`).join(', ')}${type.heading || type.body ? ', ' : ''}${FONTS.filter((f) => f.google && (lang !== 'vi' || f.vi)).map((f) => `${f.family} (${f.cat})`).join(', ')}; or any other Google Fonts family that matches the brand's type (exact Google Fonts name${lang === 'vi' ? ', must support Vietnamese' : ''})`;
+  const ownFonts = uploadedFonts().map((u) => `${u.family} (the brand's own file)`);
+  const fonts = `${ownFonts.length ? `${ownFonts.join(', ')}, ` : ''}${[type.heading, type.body].filter(Boolean).map((f) => `${f} (the brand's)`).join(', ')}${type.heading || type.body ? ', ' : ''}${FONTS.filter((f) => f.google && (lang !== 'vi' || f.vi)).map((f) => `${f.family} (${f.cat})`).join(', ')}; or any other Google Fonts family that matches the brand's type (exact Google Fonts name${lang === 'vi' ? ', must support Vietnamese' : ''})`;
   const presets = BRAND_PRESETS.map((p) => `${p.name} ${p.brand.primary}/${p.brand.accent} on ${p.brand.bg}`).join('; ');
   const trend = TREND_OPTIONS.find((t) => t.id && t.id === inp.trend);
   const brief = [
