@@ -19,7 +19,7 @@ import { Btn, Eyebrow, Field, Kbd, Modal, Num, Seg, Select, TextArea, TextInput,
 import { Icon } from './icons';
 import { ask, isArtifact } from './confirm';
 import { AiModal } from './AiModal';
-import { AI_MODELS } from '../ai/client';
+import { AI_EFFORTS, AI_MODELS } from '../ai/client';
 import * as auth from '../auth/core';
 import { GoogleButton } from './GoogleButton';
 import { CatalogModal } from './CatalogModal';
@@ -302,6 +302,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
         <Field label="API key Anthropic" hint="sk-ant-… · console.anthropic.com"><TextInput type="password" mono value={st.anthropicKey} placeholder="sk-ant-api03-…" onCommit={(v) => up({ anthropicKey: v.trim() })} /></Field>
         <Field label="Model"><Select value={st.aiModel || 'claude-opus-5-5'} options={AI_MODELS} onChange={(v) => up({ aiModel: v })} /></Field>
       </div>
+      <Field label="Mức suy nghĩ" hint="thấp hơn = ít token hơn"><Select value={st.aiEffort || 'high'} options={AI_EFFORTS} onChange={(v) => up({ aiEffort: v as 'high' | 'medium' | 'low' })} /></Field>
       <Eyebrow>Cắt lát</Eyebrow>
       <Field label="Chiều cao lát tối đa (px)" hint="Outlook cắt ảnh >1728"><Num value={st.maxSliceHeight} min={300} max={1728} onChange={(v) => up({ maxSliceHeight: Math.round(v) })} /></Field>
       <Toggle checked={st.mergeRows} onChange={(v) => up({ mergeRows: v })} label="Gộp các hàng không link thành một lát" sub="Ít ảnh hơn, email nhẹ hơn" />

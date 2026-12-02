@@ -14,6 +14,18 @@ export type AiTransport = 'key' | 'relay' | 'sample' | null;
 /** Server-side fallback (to Opus 4.8 when overloaded) is an Opus-only feature; other models reject the field. */
 const fallbackOpts = (model: string) => (/^claude-opus-5/.test(model) ? { betas: ['server-side-fallback-2026-06-01'] as const, fallbacks: [{ model: 'claude-opus-4-8' }] } : {}) as Record<string, unknown>;
 
+/** The most effort a call may use (Cài đặt → AI → Mức suy nghĩ): lower spends fewer tokens. */
+export const AI_EFFORTS = [
+  { v: 'high', label: 'Cao (đẹp nhất, tốn token nhất)' },
+  { v: 'medium', label: 'Vừa (tiết kiệm, vẫn đẹp)' },
+  { v: 'low', label: 'Thấp (rẻ nhất)' },
+];
+const EFFORT_RANK = { low: 0, medium: 1, high: 2 } as const;
+function effortOf(req: { effort?: 'low' | 'medium' | 'high' }): 'low' | 'medium' | 'high' {
+  const want = req.effort ?? 'medium', cap = get().settings.aiEffort ?? 'high';
+  return EFFORT_RANK[want] > EFFORT_RANK[cap] ? cap : want;
+}
+
 export const AI_MODELS = [
   { v: 'claude-opus-5-5', label: 'Claude Opus 5.5 (mặc định)' },
   { v: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (nhanh, rẻ hơn)' },
@@ -97,7 +109,7 @@ async function askClaude0(req: AiRequest): Promise<string> {
       const res = await client.beta.messages.create({
         model, max_tokens: maxTokens,
         ...fallbackOpts(model),
-        output_config: { effort: req.effort ?? 'medium' },
+        output_config: { effort: effortOf(req) },
         system: req.system,
         messages: messagesOf(req),
       });
@@ -114,7 +126,7 @@ async function askClaude0(req: AiRequest): Promise<string> {
     await wakeRelay(s.relayUrl, relayAuth());
     const r = await fetch(s.relayUrl.replace(/\/$/, '') + '/ai', {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...relayAuth() },
-      body: JSON.stringify({ model, max_tokens: maxTokens, effort: req.effort ?? 'medium', system: req.system, messages: messagesOf(req) }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, effort: effortOf(req), system: req.system, messages: messagesOf(req) }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) throw expired();
@@ -151,7 +163,7 @@ async function streamClaude0(req: AiRequest, onText: (text: string) => void, sig
       const st = client.beta.messages.stream({
         model, max_tokens: maxTokens,
         ...fallbackOpts(model),
-        output_config: { effort: req.effort ?? 'medium' },
+        output_config: { effort: effortOf(req) },
         system: req.system,
         messages: messagesOf(req),
       }, { signal });
@@ -240,7 +252,7 @@ async function relayStream(relayUrl: string, model: string, maxTokens: number, r
   await wakeRelay(relayUrl, relayAuth());
   const r = await fetch(relayUrl.replace(/\/$/, '') + '/ai/stream', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...relayAuth() }, signal,
-    body: JSON.stringify({ model, max_tokens: maxTokens, effort: req.effort ?? 'medium', system: req.system, messages: messagesOf(req) }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, effort: effortOf(req), system: req.system, messages: messagesOf(req) }),
   });
   if (r.status === 404) { const txt = await askClaude(req); onText(txt); return txt; } // relay from before streaming
   if (!r.ok || !r.body) {

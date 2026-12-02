@@ -18,7 +18,7 @@ export type LeftTab = 'layers' | 'blocks' | 'assets' | 'design' | 'apps';
 
 export interface Toast { id: number; text: string; kind: 'ok' | 'err' | 'info' }
 
-export interface StudioSettings extends Settings { snap: boolean; grid: boolean; autosave: boolean; anthropicKey: string; aiModel: string }
+export interface StudioSettings extends Settings { snap: boolean; grid: boolean; autosave: boolean; anthropicKey: string; aiModel: string; aiEffort?: 'high' | 'medium' | 'low' }
 
 export interface State {
   route: { name: 'home' } | { name: 'editor'; projectId: string } | { name: 'admin' } | { name: 'audience' };
