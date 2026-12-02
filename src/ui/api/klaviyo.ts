@@ -13,6 +13,23 @@ export class Klaviyo {
     return { id: a?.id || '', name: a?.attributes?.contact_information?.organization_name || a?.attributes?.contact_information?.default_sender_name || 'Klaviyo', test: !!a?.attributes?.test_account };
   }
 
+  /** "Paid Subscribers, KDL team" or "XyZ123,AbC456": list names or IDs (comma / semicolon / new line) → list IDs.
+   *  Names are matched without case; any that is not found is named in the error. */
+  async resolveLists(spec: string): Promise<string[]> {
+    const parts = spec.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return [];
+    let all: KlList[] | null = null;
+    const out: string[] = [], missing: string[] = [];
+    for (const part of parts) {
+      all ||= await this.lists();
+      const byId = all.find((l) => l.id === part);
+      const byName = byId || all.find((l) => l.name.trim().toLowerCase() === part.toLowerCase());
+      if (byName) out.push(byName.id); else missing.push(part);
+    }
+    if (missing.length) throw new Error(`Không thấy list Klaviyo: ${missing.join(', ')}. Kiểm tra tên trong Klaviyo → Audience → Lists & segments, hoặc chọn lại ở Quản lý client.`);
+    return [...new Set(out)];
+  }
+
   async lists(): Promise<KlList[]> {
     const out: KlList[] = [];
     let path: string | null = '/lists';
@@ -96,7 +113,7 @@ export class Klaviyo {
           type: 'campaign',
           attributes: {
             name: s.name,
-            audiences: { included: [s.listId], excluded: [] },
+            audiences: { included: s.listId.split(',').map((x) => x.trim()).filter(Boolean), excluded: [] },
             send_strategy: { method: 'immediate' },
             'campaign-messages': { data: [{ type: 'campaign-message', attributes: { definition: this.messageDefinition({ ...s, label: s.name }) } }] },
           },
@@ -110,7 +127,7 @@ export class Klaviyo {
   }
 
   async updateCampaign(id: string, name: string, listId: string): Promise<void> {
-    await this.call({ method: 'PATCH', path: `/campaigns/${id}`, body: { data: { type: 'campaign', id, attributes: { name, audiences: { included: [listId], excluded: [] } } } } });
+    await this.call({ method: 'PATCH', path: `/campaigns/${id}`, body: { data: { type: 'campaign', id, attributes: { name, audiences: { included: listId.split(',').map((x) => x.trim()).filter(Boolean), excluded: [] } } } } });
   }
 
   async updateMessage(messageId: string, s: { name: string; subject: string; previewText: string; fromEmail: string; fromLabel: string; replyTo: string }): Promise<void> {

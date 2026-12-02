@@ -251,8 +251,9 @@ async function createDraft(p: Project, prof: Profile) {
     const html = htmlFor(p, prof, ex, images, mobileImages, 'full'); warnClip(html);
     const tplName = `Phloem · ${p.fields.campaignName || p.name}`;
     if (draft.templateId && (await c.getTemplate(draft.templateId))) await c.updateTemplate(draft.templateId, tplName, html); else draft.templateId = await c.createTemplate(tplName, html);
-    const msg = { name: p.fields.campaignName || p.name, listId: prof.audienceId, subject: p.fields.subject, previewText: p.fields.preheader, fromEmail: prof.fromEmail, fromLabel: prof.fromName, replyTo: prof.replyTo };
-    if (draft.campaignId && draft.messageId) { await c.updateCampaign(draft.campaignId, msg.name, prof.audienceId); await c.updateMessage(draft.messageId, msg); }
+    const listIds = (await c.resolveLists(prof.audienceId)).join(','); // names typed by hand work too
+    const msg = { name: p.fields.campaignName || p.name, listId: listIds, subject: p.fields.subject, previewText: p.fields.preheader, fromEmail: prof.fromEmail, fromLabel: prof.fromName, replyTo: prof.replyTo };
+    if (draft.campaignId && draft.messageId) { await c.updateCampaign(draft.campaignId, msg.name, listIds); await c.updateMessage(draft.messageId, msg); }
     else { const created = await c.createCampaign(msg); draft.campaignId = created.id; draft.messageId = created.messageId; }
     await c.assignTemplate(draft.messageId!, draft.templateId);
     draft.webUrl = c.editUrl(draft.campaignId);

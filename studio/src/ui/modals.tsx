@@ -252,7 +252,7 @@ function ProfileForm({ p, isNew, onBack, onClose, onChange }: { p: Profile; isNe
       <Eyebrow>Mặc định cho client này</Eyebrow>
       <Field label="Audience / List" hint="draft gửi tới">
         {lists.length ? <select class="in" value={p.audienceId} onChange={(e) => { const id = (e.target as HTMLSelectElement).value; mut((x) => { x.audienceId = id; x.audienceName = lists.find((l) => l.id === id)?.name || ''; }); }}><option value="">— chọn —</option>{lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-          : <TextInput value={p.audienceId} mono placeholder={connected ? 'Không tải được list — nhập ID' : 'Kiểm tra kết nối để tải danh sách'} onCommit={(v) => mut((x) => { x.audienceId = v.trim(); })} />}
+          : <TextInput value={p.audienceId} mono placeholder={connected ? 'Không tải được list — nhập tên hoặc ID list, cách nhau bằng dấu phẩy' : 'Kiểm tra kết nối để tải danh sách, hoặc nhập tên list'} onCommit={(v) => mut((x) => { x.audienceId = v.trim(); })} />}
       </Field>
       <div class="grid2">
         <Field label="From name"><TextInput value={p.fromName} onCommit={(v) => mut((x) => { x.fromName = v; })} /></Field>
