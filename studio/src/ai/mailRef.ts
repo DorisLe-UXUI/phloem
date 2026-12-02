@@ -74,15 +74,112 @@ export function readEmail(html: string): { text: string; heading: string[]; body
   return { text: `${lines.join('\n')}\nColours used for backgrounds: ${top(colors, 8) || 'n/a'}\nFonts: headlines ${list(headF).slice(0, 2).join(', ') || '?'} · copy ${list(bodyF).slice(0, 2).join(', ') || '?'} · all ${top(fonts, 4) || 'n/a'}`.slice(0, 7000), heading: list(headF), body: list(bodyF) };
 }
 
+interface Box { kind: 'band' | 'text' | 'img' | 'btn'; x: number; y: number; w: number; h: number; text?: string; bg?: string; css?: string; font?: string; color?: string; size?: number; weight?: number; align?: string; radius?: number }
+
+const hexOf = (c: string): string => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(c); if (!m || (m[4] !== undefined && +m[4] < 0.05)) return ''; return '#' + [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, '0')).join(''); };
+
+/** Lay the email out in a hidden 600px frame and measure it: bands, every text block with its type style, images, buttons. */
+export async function measureEmail(html: string, baseUrl: string): Promise<{ boxes: Box[]; width: number; height: number } | null> {
+  const clean0 = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi, '');
+  const withBase = /<head[^>]*>/i.test(clean0) ? clean0.replace(/<head[^>]*>/i, (m) => `${m}<base href="${baseUrl.replace(/"/g, '')}">`) : `<base href="${baseUrl.replace(/"/g, '')}">${clean0}`;
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-same-origin');
+  f.style.cssText = 'position:fixed;left:-10000px;top:0;width:640px;height:2000px;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  try {
+    await new Promise<void>((res) => { const t = setTimeout(res, 9000); f.onload = () => { clearTimeout(t); setTimeout(res, 1200); }; f.srcdoc = withBase; });
+    const d = f.contentDocument; if (!d?.body) return null;
+    const w = f.contentWindow!;
+    await (d.fonts?.ready ?? Promise.resolve()).catch(() => null);
+    // the email column: the widest table no wider than 700px
+    const tables = [...d.querySelectorAll('table')].map((t) => t.getBoundingClientRect()).filter((r) => r.width >= 300 && r.width <= 700 && r.height > 200);
+    const col = tables.sort((a, b) => b.width * b.height - a.width * a.height)[0] || d.body.getBoundingClientRect();
+    const ox = col.left, oy = col.top, W = Math.round(col.width);
+    const boxes: Box[] = [];
+    const R = (el: Element) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left - ox), y: Math.round(r.top - oy), w: Math.round(r.width), h: Math.round(r.height) }; };
+    const seenBg = new Set<string>();
+    for (const el of [...d.body.querySelectorAll('*')].slice(0, 6000)) {
+      const cs = w.getComputedStyle(el); const r = R(el);
+      if (r.w < 2 || r.h < 2 || cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const bg = hexOf(cs.backgroundColor);
+      if (bg && r.w >= W * 0.85 && r.h >= 24) { const k = `${r.y}|${r.h}|${bg}`; if (!seenBg.has(k)) { seenBg.add(k); boxes.push({ kind: 'band', ...r, bg }); } }
+      if (el.tagName === 'IMG') { if (r.w >= 24 && r.h >= 12) boxes.push({ kind: 'img', ...r, text: (el.getAttribute('alt') || '').slice(0, 60) }); continue; }
+      const txt = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+      if (!txt) continue;
+      const a = el.closest('a'); const ab = a ? w.getComputedStyle(a) : null; const abg = a ? hexOf(ab!.backgroundColor) || hexOf(w.getComputedStyle(a.parentElement!).backgroundColor) : '';
+      const btn = !!a && !!abg && txt.length < 40 && (parseFloat(ab!.paddingTop) > 4 || parseFloat(w.getComputedStyle(a.parentElement!).paddingTop) > 4);
+      const style = { font: cs.fontFamily.split(',')[0].replace(/['"]/g, '').trim(), size: Math.round(parseFloat(cs.fontSize)), weight: parseInt(cs.fontWeight, 10) || 400, color: hexOf(cs.color), align: cs.textAlign };
+      const css = [cs.textTransform !== 'none' ? cs.textTransform : '', parseFloat(cs.letterSpacing) ? `tracking ${parseFloat(cs.letterSpacing).toFixed(1)}px` : '', cs.fontStyle === 'italic' ? 'italic' : '', /\d/.test(cs.lineHeight) ? `lh ${Math.round(parseFloat(cs.lineHeight))}px` : ''].filter(Boolean).join(' ');
+      if (btn) { const ar = R(a!.parentElement && hexOf(w.getComputedStyle(a!.parentElement).backgroundColor) && !hexOf(ab!.backgroundColor) ? a!.parentElement : a!); boxes.push({ kind: 'btn', ...ar, text: txt.slice(0, 40), bg: abg, radius: Math.round(parseFloat(ab!.borderRadius) || 0), css, ...style }); continue; }
+      boxes.push({ kind: 'text', ...r, text: txt.slice(0, 160), css, ...style });
+    }
+    const height = Math.max(0, ...boxes.map((b) => b.y + b.h));
+    return { boxes: boxes.filter((b) => b.y >= -4 && b.y < height + 4).sort((p, q) => p.y - q.y || p.x - q.x), width: W, height };
+  } catch { return null; }
+  finally { f.remove(); }
+}
+
+/** The measured layout as lines for the model: y, size and style of every piece, top to bottom. */
+function layoutText(m: { boxes: Box[]; width: number; height: number }): string {
+  const L = [`MEASURED LAYOUT (${m.width}×${m.height}px, top to bottom; x/y/w/h in px):`];
+  for (const b of m.boxes.slice(0, 220)) {
+    const at = `y${b.y} x${b.x} ${b.w}×${b.h}`;
+    if (b.kind === 'band') L.push(`${at} BAND bg ${b.bg}`);
+    else if (b.kind === 'img') L.push(`${at} IMAGE${b.text ? ` "${b.text}"` : ''}`);
+    else if (b.kind === 'btn') L.push(`${at} BUTTON "${b.text}" bg ${b.bg} radius ${b.radius} · ${b.font} ${b.size}px/${b.weight} ${b.color}${b.css ? ` ${b.css}` : ''}`);
+    else L.push(`${at} TEXT ${b.font} ${b.size}px/${b.weight} ${b.color} ${b.align}${b.css ? ` ${b.css}` : ''}: ${b.text}`);
+  }
+  return L.join('\n').slice(0, 14000);
+}
+
+/** A wireframe picture of the measured email (bands, image boxes, real text in its size and colour), cut in pieces. */
+function wireframe(m: { boxes: Box[]; width: number; height: number }, name: string): AiImage[] {
+  const H = Math.min(m.height, 6000), out: AiImage[] = [];
+  for (let y0 = 0; y0 < H && out.length < 4; y0 += PIECE_H) {
+    const ph = Math.min(PIECE_H, H - y0);
+    const c = document.createElement('canvas'); c.width = m.width; c.height = ph; const x = c.getContext('2d')!;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, m.width, ph); x.translate(0, -y0);
+    for (const b of m.boxes) {
+      if (b.y + b.h < y0 || b.y > y0 + ph) continue;
+      if (b.kind === 'band') { x.fillStyle = b.bg!; x.fillRect(b.x, b.y, b.w, b.h); }
+      else if (b.kind === 'img') { x.fillStyle = 'rgba(120,120,120,.35)'; x.fillRect(b.x, b.y, b.w, b.h); x.strokeStyle = '#777'; x.beginPath(); x.moveTo(b.x, b.y); x.lineTo(b.x + b.w, b.y + b.h); x.moveTo(b.x + b.w, b.y); x.lineTo(b.x, b.y + b.h); x.stroke(); x.fillStyle = '#333'; x.font = '12px sans-serif'; x.fillText(`IMAGE ${b.w}×${b.h}`, b.x + 6, b.y + 16); }
+      else {
+        if (b.kind === 'btn') { x.fillStyle = b.bg!; const r = Math.min(b.radius || 0, b.h / 2); x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, r); x.fill(); }
+        x.fillStyle = b.color || '#111'; x.font = `${b.weight || 400} ${b.size || 14}px "${b.font}", sans-serif`; x.textBaseline = 'top';
+        const t = /uppercase/.test(b.css || '') ? (b.text || '').toUpperCase() : (b.text || '');
+        const tx = b.kind === 'btn' || b.align === 'center' ? b.x + b.w / 2 : b.align === 'right' ? b.x + b.w : b.x; x.textAlign = b.kind === 'btn' || b.align === 'center' ? 'center' : b.align === 'right' ? 'right' : 'left';
+        // wrap inside the measured box
+        const words = t.split(' '); let line = '', ly = b.kind === 'btn' ? b.y + (b.h - (b.size || 14)) / 2 : b.y; const lh = Math.max((b.size || 14) * 1.2, 1);
+        for (const wd of words) { const tryL = line ? `${line} ${wd}` : wd; if (x.measureText(tryL).width > b.w && line) { x.fillText(line, tx, ly); line = wd; ly += lh; } else line = tryL; }
+        if (line) x.fillText(line, tx, ly);
+      }
+    }
+    out.push({ name: `${name}-${out.length + 1}.jpg`, mime: 'image/jpeg', base64: c.toDataURL('image/jpeg', 0.8).split(',')[1] });
+  }
+  return out;
+}
+
 /** Read the links and pack the screenshots for the prompt. Links that fail are reported, the rest still count. */
 export async function loadMailRefs(links: string[], shots: AiImage[], onStatus?: (m: string) => void): Promise<{ refs: MailRefs | null; errors: string[] }> {
-  const parts: string[] = []; const errors: string[] = []; const heading: string[] = []; const body: string[] = [];
+  const parts: string[] = []; const errors: string[] = []; const heading: string[] = []; const body: string[] = []; const wires: AiImage[] = [];
   for (const [i, url] of links.entries()) {
     onStatus?.(`Đọc mail cũ ${i + 1}/${links.length}…`);
-    try { const r = readEmail(await fetchHtml(url)); parts.push(`PAST EMAIL ${i + 1} (${url}):\n${r.text}`); heading.push(...r.heading); body.push(...r.body); }
+    try {
+      const html = await fetchHtml(url); const r = readEmail(html);
+      const m = await measureEmail(html, url).catch(() => null);
+      if (m && m.boxes.length > 3) {
+        parts.push(`PAST EMAIL ${i + 1} (${url}):\n${layoutText(m)}`); wires.push(...wireframe(m, `past-email-${i + 1}-layout`));
+        // measured fonts beat inline-style guesses: headline = the face of the biggest type, copy = the face most text uses
+        const texts = m.boxes.filter((b) => b.kind === 'text' && b.font);
+        const big = [...texts].sort((a, b) => (b.size || 0) - (a.size || 0)).slice(0, 3).map((b) => b.font!);
+        const byUse = new Map<string, number>(); for (const t of texts) if ((t.size || 0) <= 18) byUse.set(t.font!, (byUse.get(t.font!) || 0) + (t.text?.length || 0));
+        heading.push(...big); body.push(...[...byUse.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k));
+      } else parts.push(`PAST EMAIL ${i + 1} (${url}):\n${r.text}`);
+      heading.push(...r.heading); body.push(...r.body);
+    }
     catch (e) { errors.push(`${url}: ${(e as Error).message}`); }
   }
-  const images = shots.slice(0, MAX_SHOT_PIECES);
+  const images = [...shots, ...wires].slice(0, MAX_SHOT_PIECES + 4);
   if (!parts.length && !images.length) return { refs: null, errors };
   return { refs: { text: parts.join('\n\n'), images, count: parts.length + (images.length ? 1 : 0), fonts: { heading: [...new Set(heading)], body: [...new Set(body)] } }, errors };
 }
@@ -90,9 +187,11 @@ export async function loadMailRefs(links: string[], shots: AiImage[], onStatus?:
 /** Prompt block: these are emails the client really sent, so the new one continues the series. */
 export function refsBlock(r: MailRefs | null | undefined): string {
   if (!r) return '';
-  return `PAST EMAILS THIS CLIENT ALREADY SENT (given by the user so the new email follows what they did before — this wins over trends, recipes and the house-style note about layout):
-- Keep their STRUCTURE: the same kinds of sections in the same order (header, hero, intro, product/feature blocks, CTA, sign-off, footer), the same layout patterns (single column vs grid, image/text split, card vs full-bleed), similar section count and length.
-- Keep their LOOK: header/logo and footer treatment, type pairing and sizes, colour roles, button shape, photo style, spacing.
-- New content: write this email's own copy from the brief; never copy their sentences, offers or dates. The three directions may differ in details (hero composition, accents) but all must read as the next email in this series.
-${r.text ? `\n${r.text}\n` : ''}${r.images.length ? `\nThe last ${r.images.length} attachment(s) are screenshots of their past emails (pieces top to bottom), reference only — not usable images.` : ''}`;
+  return `PAST EMAILS THIS CLIENT ALREADY SENT — THE TEMPLATE TO FOLLOW (given by the user; this wins over trends, hero recipes, "three different directions" and the house-style note about layout):
+- REPLICATE THE LAYOUT: the same sections in the same order, the same band colours, column splits, proportions and spacing as measured below (y/x/w/h), the same image slots (sizes and positions), the same header/logo/nav and footer.
+- REPLICATE THE TYPE: each role (eyebrow, headline, subhead, body, button, caption) in the same font, size, weight, case, tracking, colour and alignment as measured.
+- REPLICATE THE BUTTONS AND DETAILS: colours, radius, size, icons, dividers, badges.
+- CHANGE ONLY THE CONTENT: this email's own words (from the brief: never their sentences, offers or dates) and this email's pictures in the same slots.
+- The three directions are three close variants of this template (different hero picture/crop, accent colour use, small details) — a subscriber must see the same newsletter design.
+${r.text ? `\n${r.text}\n` : ''}${r.images.length ? `\nThe last ${r.images.length} attachment(s) show the past emails (screenshots and/or measured wireframes named …-layout, top to bottom): reference only, not usable images.` : ''}`;
 }
