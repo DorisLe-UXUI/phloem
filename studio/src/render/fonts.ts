@@ -4,8 +4,8 @@ import { set } from '../store';
 
 const loaded = new Set<string>();
 
-/** The full catalog of Google Fonts that draw Vietnamese (studio/data/gfonts.json, built by dev/gfonts-index.mjs). */
-export interface GFont { f: string; c: 'sans' | 'serif' | 'display' | 'script' | 'mono'; w: number[] }
+/** The full Google Fonts catalog (studio/data/gfonts.json, built by dev/gfonts-index.mjs); v = draws Vietnamese. */
+export interface GFont { f: string; c: 'sans' | 'serif' | 'display' | 'script' | 'mono'; w: number[]; v?: 1 }
 let catalog: GFont[] | null = null;
 let catalogLoading: Promise<GFont[]> | null = null;
 export function loadFontCatalog(): Promise<GFont[]> {

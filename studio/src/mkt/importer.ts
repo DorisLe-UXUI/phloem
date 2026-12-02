@@ -262,7 +262,7 @@ export async function learnStyle(client: Client, onStage: (m: string) => void): 
   const images = (await Promise.all(refs.map((a) => thumb(a.id)))).filter(Boolean) as AiImage[];
   const { loadFontCatalog } = await import('../render/fonts');
   const catalog = await loadFontCatalog().catch(() => []);
-  const fontList = catalog.filter((f) => f.c !== 'mono').map((f) => f.f).join(', ');
+  const fontList = catalog.filter((f) => f.c !== 'mono' && f.v).map((f) => f.f).join(', ');
   const out = await streamClaude({
     system: `You are an art director studying a brand's past social posts. Describe the HOUSE STYLE precisely so a designer can reproduce it: layout patterns, typography (weight, case, size contrast), colour use, photo treatment, graphic devices (badges, frames, stickers, 3D, textures), copy length on images, logo placement, mood. Write in the client's content language.
 Also identify the typefaces by their letter shapes (stroke contrast, terminals, roundness, width, weight) and pick the CLOSEST match from the Google Fonts list given: one for headlines, one for body text, one accent/script face if the posts use one (else ""). Also list the 4–6 colours the posts really use, as hex.

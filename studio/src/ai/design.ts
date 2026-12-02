@@ -162,7 +162,7 @@ async function brandType(inp: GenInput, lang: 'vi' | 'en'): Promise<BrandType> {
   const fromMail = !!m && (m.heading.length > 0 || m.body.length > 0);
   const hRaw = fromMail ? (m!.heading.length ? m!.heading : m!.body) : web;
   const bRaw = fromMail ? (m!.body.length ? m!.body : m!.heading) : [...web.slice(1), ...web];
-  const viOk = (g: string) => lang !== 'vi' || FONTS.some((x) => x.family === g && x.vi) || !!fontCatalogSync()?.some((x) => x.f === g);
+  const viOk = (g: string) => lang !== 'vi' || FONTS.some((x) => x.family === g && x.vi) || !!fontCatalogSync()?.some((x) => x.f === g && x.v);
   const first = async (xs: string[]) => { for (const x of xs.slice(0, 4)) { const g = await googleHas(x).catch(() => null); if (g && viOk(g)) return g; } return undefined; };
   // brand faces that are not on Google Fonts, with the Google family that reads the same (picked by eye with the team)
   const LOOKALIKE: [RegExp, string][] = [[/^gliker/i, 'Lilita One']];
@@ -238,7 +238,7 @@ export async function planDirections(inp: GenInput, c: Ctx, images: AiImage[], s
   // any Google Fonts family the planner names is fine (the brand's type often is not in Phloem's list); Vietnamese copy needs a font that draws it
   const okFont = async (f: unknown, d: string): Promise<string> => {
     const n = String(f || '').trim(); const hit = FONTS.find((x) => x.family.toLowerCase() === n.toLowerCase() && (c.lang !== 'vi' || x.vi)); if (hit) return hit.family;
-    const g = n ? await googleHas(n).catch(() => null) : null; if (g && (c.lang !== 'vi' || fontCatalogSync()?.some((x) => x.f === g))) return g;
+    const g = n ? await googleHas(n).catch(() => null) : null; if (g && (c.lang !== 'vi' || fontCatalogSync()?.some((x) => x.f === g && x.v))) return g;
     return d;
   };
   for (const d of dirs) { d.headingFont = c.type.heading || await okFont(d.headingFont, 'Be Vietnam Pro'); d.bodyFont = c.type.body || await okFont(d.bodyFont, 'Be Vietnam Pro'); }
