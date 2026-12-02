@@ -166,7 +166,13 @@ export function remeasureAll() {
   if (next !== d) commit(next, false);
 }
 
-export function deleteSelection() { const s = get(); if (s.scrapSel) { removeScrap(s.scrapSel); return; } if (!s.selection.length) return; commit(ops.removeNodes(doc(), s.selection)); set({ selection: [] }); }
+export function deleteSelection() {
+  const s = get(); if (s.scrapSel) { removeScrap(s.scrapSel); return; } if (!s.selection.length) return;
+  const d = doc(); const free = s.selection.filter((id) => !ops.isLockedDeep(d, id));
+  if (free.length < s.selection.length) toast('Phần đã khoá không xoá được — mở khoá trước.', 'info');
+  if (!free.length) return;
+  commit(ops.removeNodes(d, free)); set({ selection: s.selection.filter((id) => !free.includes(id)) });
+}
 export function duplicateSelection() { const s = get(); if (!s.selection.length) return; const r = ops.duplicate(doc(), topLevelIds(s.selection)); commit(r.doc); set({ selection: r.ids }); }
 export function groupSelection() { const ids = topLevelIds(get().selection); if (ids.length < 2) return; const r = ops.group(doc(), ids); commit(r.doc); set({ selection: [r.id] }); }
 export function ungroupSelection() {
@@ -219,9 +225,16 @@ function reorderSmart(d: Doc, id: string, dir: 'up' | 'down' | 'top' | 'bottom')
 export function reorderSelection(dir: 'up' | 'down' | 'top' | 'bottom') { let d = doc(); for (const id of get().selection) d = reorderSmart(d, id, dir); commit(d); }
 export function alignSelection(how: ops.AlignHow) { commit(ops.align(doc(), get().selection, how)); }
 export function distributeSelection(axis: 'h' | 'v') { commit(ops.distribute(doc(), get().selection, axis)); }
-export function nudge(dx: number, dy: number) { const s = get(); if (!s.selection.length) return; commit(ops.moveBy(doc(), s.selection, dx, dy)); }
+export function nudge(dx: number, dy: number) { const s = get(); const d = doc(); const free = s.selection.filter((id) => !ops.isLockedDeep(d, id)); if (!free.length) return; commit(ops.moveBy(d, free, dx, dy)); }
 export function toggleVisible(id: string) { updateNode(id, (n) => ({ ...n, visible: !n.visible })); }
 export function toggleLocked(id: string) { updateNode(id, (n) => ({ ...n, locked: !n.locked })); }
+/** Canva-style: lock every selected layer, or unlock them all when any is locked. */
+export function toggleLockSelection() {
+  const s = get(); if (!s.selection.length) return; const d = doc();
+  const lock = !s.selection.some((id) => ops.findNode(d, id)?.locked);
+  commit(ops.updateNodes(d, s.selection, (n) => ({ ...n, locked: lock })));
+  toast(lock ? 'Đã khoá: không kéo, đổi cỡ hay xoá được nữa.' : 'Đã mở khoá.', 'info');
+}
 
 /** Only top-level ancestors of the given ids (grouping/duplicating operate at top level). */
 function topLevelIds(ids: string[]): string[] {

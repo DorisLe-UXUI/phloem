@@ -172,7 +172,7 @@ function keys(e: KeyboardEvent) {
   if (mod && k === 'v') return; // handled by the window 'paste' event (images from anywhere, else internal layers)
   if (mod && k === ']') { stop(); A.reorderSelection(e.altKey ? 'top' : 'up'); return; }
   if (mod && k === '[') { stop(); A.reorderSelection(e.altKey ? 'bottom' : 'down'); return; }
-  if (mod && e.shiftKey && k === 'l') { stop(); st.selection.forEach(A.toggleLocked); return; }
+  if (mod && e.shiftKey && k === 'l') { stop(); A.toggleLockSelection(); return; }
   if (mod && e.shiftKey && k === 'h') { stop(); st.selection.forEach(A.toggleVisible); return; }
   if (mod && (k === '=' || k === '+')) { stop(); zoomEvt('in'); return; }
   if (mod && k === '-') { stop(); zoomEvt('out'); return; }

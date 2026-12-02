@@ -246,20 +246,57 @@ export function distribute(doc: Doc, ids: string[], axis: 'h' | 'v'): Doc {
 }
 
 /** Topmost node under a point. By default returns the top-level node; `within` descends into a group. */
-export function hitTest(doc: Doc, px: number, py: number, within: GroupNode | null = null, deep = false): Node | null {
+/** withLocked: locked layers can be clicked (to select and unlock them, as in Canva) but a locked group stays one piece. */
+export function hitTest(doc: Doc, px: number, py: number, within: GroupNode | null = null, deep = false, withLocked = false): Node | null {
   const list = within ? within.children : doc.nodes;
   for (let i = list.length - 1; i >= 0; i--) {
     const n = list[i];
-    if (!n.visible || n.locked) continue;
+    if (!n.visible || (n.locked && !withLocked)) continue;
     if (!containsPt(bounds(n), px, py)) continue;
     if (n.type === 'group') {
-      const inner = hitTest(doc, px, py, n, deep);
+      const inner = hitTest(doc, px, py, n, deep && !n.locked, withLocked);
       if (!inner) continue;
-      return deep ? inner : n;
+      return deep && !n.locked ? inner : n;
     }
     return n;
   }
   return null;
+}
+
+/** A layer is locked when it or any group around it is locked: it can be selected but not moved, resized or deleted. */
+export function isLockedDeep(doc: Doc, id: string): boolean {
+  for (let n = findNode(doc, id), guard = 0; n && guard < 64; guard++) { if (n.locked) return true; const p = findParent(doc, n.id); n = p; }
+  return false;
+}
+
+/** The layers a selection is measured and snapped against: its siblings (same group, or the page) and their container. */
+export function neighbourRects(doc: Doc, ids: string[]): { others: Rect[]; box: Rect } {
+  const parent = ids.length ? findParent(doc, ids[0]) : null;
+  const list = parent ? parent.children : doc.nodes;
+  const others = list.filter((n) => n.visible && !ids.includes(n.id)).map(bounds);
+  return { others, box: parent ? bounds(parent) : { x: 0, y: 0, w: doc.width, h: Math.max(doc.height, contentHeight(doc)) } };
+}
+
+export interface Gap { x1: number; y1: number; x2: number; y2: number; d: number }
+/** Distances from a rect to the nearest neighbour on each side (one that overlaps it across), or to its container's edge. */
+export function measureGaps(r: Rect, others: Rect[], box: Rect | null): Gap[] {
+  const out: Gap[] = [];
+  const cy = r.y + r.h / 2, cx = r.x + r.w / 2;
+  const overlapY = (o: Rect) => o.y < r.y + r.h && o.y + o.h > r.y, overlapX = (o: Rect) => o.x < r.x + r.w && o.x + o.w > r.x;
+  const midY = (o: Rect) => (Math.max(o.y, r.y) + Math.min(o.y + o.h, r.y + r.h)) / 2, midX = (o: Rect) => (Math.max(o.x, r.x) + Math.min(o.x + o.w, r.x + r.w)) / 2;
+  let L: Rect | null = null, R: Rect | null = null, T: Rect | null = null, B: Rect | null = null;
+  for (const o of others) {
+    if (overlapY(o) && o.x + o.w <= r.x && (!L || o.x + o.w > L.x + L.w)) L = o;
+    if (overlapY(o) && o.x >= r.x + r.w && (!R || o.x < R.x)) R = o;
+    if (overlapX(o) && o.y + o.h <= r.y && (!T || o.y + o.h > T.y + T.h)) T = o;
+    if (overlapX(o) && o.y >= r.y + r.h && (!B || o.y < B.y)) B = o;
+  }
+  const push = (g: Gap) => { if (g.d >= 1) out.push(g); };
+  if (L) push({ x1: L.x + L.w, y1: midY(L), x2: r.x, y2: midY(L), d: r.x - (L.x + L.w) }); else if (box && r.x > box.x) push({ x1: box.x, y1: cy, x2: r.x, y2: cy, d: r.x - box.x });
+  if (R) push({ x1: r.x + r.w, y1: midY(R), x2: R.x, y2: midY(R), d: R.x - (r.x + r.w) }); else if (box && r.x + r.w < box.x + box.w) push({ x1: r.x + r.w, y1: cy, x2: box.x + box.w, y2: cy, d: box.x + box.w - (r.x + r.w) });
+  if (T) push({ x1: midX(T), y1: T.y + T.h, x2: midX(T), y2: r.y, d: r.y - (T.y + T.h) }); else if (box && r.y > box.y) push({ x1: cx, y1: box.y, x2: cx, y2: r.y, d: r.y - box.y });
+  if (B) push({ x1: midX(B), y1: r.y + r.h, x2: midX(B), y2: B.y, d: B.y - (r.y + r.h) }); else if (box && r.y + r.h < box.y + box.h) push({ x1: cx, y1: r.y + r.h, x2: cx, y2: box.y + box.h, d: box.y + box.h - (r.y + r.h) });
+  return out;
 }
 
 export function nodesInRect(doc: Doc, r: Rect): string[] {

@@ -59,6 +59,7 @@ export function CanvasView() {
   const touches = useRef(new Map<number, { x: number; y: number }>()); // live touch points (pinch)
   const guides = useRef<{ v: number[]; h: number[] }>({ v: [], h: [] });
   const space = useRef(false);
+  const altDown = useRef(false); // Alt held while hovering: show the distances around the selection (or to the hovered layer)
   const [dropping, setDropping] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -185,16 +186,42 @@ export function CanvasView() {
       if (st.selection.length > 1) { ctx.setLineDash([3, 3]); ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); ctx.setLineDash([]); }
       if (rotTarget()) { const hx = r.x + r.w / 2, hy = r.y - ROT_GAP; ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, r.y); ctx.lineTo(hx, hy + 6); ctx.stroke(); ctx.fillStyle = '#060908'; ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(hx, hy, 2.5, -Math.PI * 0.9, Math.PI * 0.4); ctx.stroke(); }
       for (const hd of handlesOf(r)) { ctx.fillStyle = '#060908'; ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(hd.x - HANDLE / 2, hd.y - HANDLE / 2, HANDLE, HANDLE); ctx.fill(); ctx.stroke(); }
-      // size label
-      const label = `${Math.round(sel.w)} × ${Math.round(sel.h)}`;
+      // size label (orange with a lock when it cannot move)
+      const locked = st.selection.some((id) => ops.isLockedDeep(doc, id));
+      const label = `${locked ? '🔒 ' : ''}${Math.round(sel.w)} × ${Math.round(sel.h)}`;
       ctx.font = '600 10px JetBrains Mono, monospace'; const tw = ctx.measureText(label).width + 10;
-      ctx.fillStyle = '#39ff14'; ctx.fillRect(r.x + r.w / 2 - tw / 2, r.y + r.h + 6, tw, 16);
+      ctx.fillStyle = locked ? '#ffb020' : '#39ff14'; ctx.fillRect(r.x + r.w / 2 - tw / 2, r.y + r.h + 6, tw, 16);
       ctx.fillStyle = '#04140a'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillText(label, r.x + r.w / 2, r.y + r.h + 14); ctx.textAlign = 'left';
     }
     // guides
     ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 1;
     for (const gx of guides.current.v) { ctx.beginPath(); ctx.moveTo(px + gx * z + 0.5, 0); ctx.lineTo(px + gx * z + 0.5, ch); ctx.stroke(); }
     for (const gy of guides.current.h) { ctx.beginPath(); ctx.moveTo(0, py + gy * z + 0.5); ctx.lineTo(cw, py + gy * z + 0.5); ctx.stroke(); }
+    // distances: while dragging, or with Alt held (to the hovered layer, else to the neighbours), like Figma / Canva
+    {
+      const mv = mode.current;
+      const dragging = mv.kind === 'move' && mv.moved;
+      if (sel && !st.editingText && (dragging || altDown.current)) {
+        const hv = !dragging && st.hover && !st.selection.includes(st.hover) ? ops.findNode(doc, st.hover) : null;
+        const nb = ops.neighbourRects(doc, st.selection);
+        const gaps = hv ? ops.measureGaps(sel, [ops.bounds(hv)], null) : ops.measureGaps(sel, nb.others, nb.box);
+        if (hv) { const r = rectOf(ops.bounds(hv)); ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 1; ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); }
+        const same = new Map<number, number>(); for (const g of gaps) same.set(Math.round(g.d), (same.get(Math.round(g.d)) || 0) + 1);
+        ctx.save(); ctx.font = '600 10px JetBrains Mono, monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+        for (const g of gaps) {
+          const a = { x: px + g.x1 * z, y: py + g.y1 * z }, b = { x: px + g.x2 * z, y: py + g.y2 * z };
+          const even = (same.get(Math.round(g.d)) || 0) > 1; // equal spacing on two sides: highlight it
+          ctx.strokeStyle = even ? '#39ff14' : '#ff4fd8'; ctx.lineWidth = 1; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(a.x + 0.5, a.y + 0.5); ctx.lineTo(b.x + 0.5, b.y + 0.5); ctx.stroke();
+          const tick = 4, horiz = Math.abs(b.y - a.y) < 1;
+          ctx.beginPath(); if (horiz) { ctx.moveTo(a.x + 0.5, a.y - tick); ctx.lineTo(a.x + 0.5, a.y + tick); ctx.moveTo(b.x + 0.5, b.y - tick); ctx.lineTo(b.x + 0.5, b.y + tick); } else { ctx.moveTo(a.x - tick, a.y + 0.5); ctx.lineTo(a.x + tick, a.y + 0.5); ctx.moveTo(b.x - tick, b.y + 0.5); ctx.lineTo(b.x + tick, b.y + 0.5); } ctx.stroke();
+          const t = String(Math.round(g.d)); const w = ctx.measureText(t).width + 8; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          ctx.fillStyle = even ? '#39ff14' : '#ff4fd8'; ctx.fillRect(mx - w / 2, my - 8, w, 16);
+          ctx.fillStyle = '#0a0410'; ctx.fillText(t, mx, my);
+        }
+        ctx.restore();
+      }
+    }
     // marquee / draw preview
     const m = mode.current;
     if (st.cutting && m.kind !== 'cut') {
@@ -273,6 +300,8 @@ export function CanvasView() {
   }
 
   // ----- hit helpers -----
+  /** Some selected layer is locked (itself or a group around it): it shows selected but does not move or resize. */
+  function anyLocked(): boolean { const d = docOf(); return get().selection.some((id) => ops.isLockedDeep(d, id)); }
   /** The one selected layer the rotate handle turns (groups have no rotation). */
   function rotTarget(): Node | null {
     const st = get(); if (st.selection.length !== 1 || st.editingText || st.cropping || st.cutting) return null;
@@ -285,7 +314,7 @@ export function CanvasView() {
   }
   function handleAt(x: number, y: number): number {
     const st = get(); const sel = ops.selectionBounds(docOf(), st.selection);
-    if (!sel || st.editingText) return -1;
+    if (!sel || st.editingText || anyLocked()) return -1;
     const tol = (HANDLE + 4) / 2 / st.zoom;
     const hs = handlesOf(sel);
     for (let i = 0; i < hs.length; i++) if (Math.abs(hs[i].x - x) <= tol && Math.abs(hs[i].y - y) <= tol) return i;
@@ -293,11 +322,11 @@ export function CanvasView() {
   }
   function hitScrap(x: number, y: number) { const list = get().scraps; for (let i = list.length - 1; i >= 0; i--) { const sc = list[i]; if (x >= sc.x && x <= sc.x + sc.w && y >= sc.y && y <= sc.y + sc.h) return sc; } return null; }
   function insideArtboard(x: number, y: number) { const d = docOf(); return x >= 0 && x <= d.width && y >= 0 && y <= Math.max(d.height, ops.contentHeight(d)) + 40; }
-  function hit(x: number, y: number, deep: boolean): Node | null {
+  function hit(x: number, y: number, deep: boolean, withLocked = false): Node | null {
     const st = get(); const doc = docOf();
     const within = st.enteredGroup ? (ops.findNode(doc, st.enteredGroup) as GroupNode | null) : null;
-    if (within && ops.containsPt(ops.bounds(within), x, y)) { const n = ops.hitTest(doc, x, y, within, deep); if (n) return n; }
-    return ops.hitTest(doc, x, y, null, deep);
+    if (within && ops.containsPt(ops.bounds(within), x, y)) { const n = ops.hitTest(doc, x, y, within, deep, withLocked); if (n) return n; }
+    return ops.hitTest(doc, x, y, null, deep, withLocked);
   }
 
   // ----- snapping -----
@@ -306,7 +335,10 @@ export function CanvasView() {
     if (!st.settings.snap) return { dx: 0, dy: 0 };
     const doc = docOf(); const th = 6 / st.zoom;
     const xs = [0, doc.width / 2, doc.width], ys = [0, doc.height / 2, doc.height];
-    for (const n of doc.nodes) { if (excludeIds.includes(n.id) || !n.visible) continue; const b = ops.bounds(n); xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h); }
+    // the page's blocks and, inside a group, the layers next to it and the group's own edges
+    const nb = ops.neighbourRects(doc, excludeIds);
+    const rects = [...doc.nodes.filter((n) => !excludeIds.includes(n.id) && n.visible).map(ops.bounds), ...nb.others, nb.box];
+    for (const b of rects) { xs.push(b.x, b.x + b.w / 2, b.x + b.w); ys.push(b.y, b.y + b.h / 2, b.y + b.h); }
     const mx = [moving.x, moving.x + moving.w / 2, moving.x + moving.w], my = [moving.y, moving.y + moving.h / 2, moving.y + moving.h];
     let bx: { d: number; g: number } | null = null, by: { d: number; g: number } | null = null;
     for (const a of mx) for (const b of xs) { const d = b - a; if (Math.abs(d) <= th && (!bx || Math.abs(d) < Math.abs(bx.d))) bx = { d, g: b }; }
@@ -358,12 +390,14 @@ export function CanvasView() {
     if (sc) { set({ scrapSel: sc.id, selection: [], hover: null }); mode.current = { kind: 'scrap', id: sc.id, sx: d.x, sy: d.y, ox: sc.x, oy: sc.y, moved: false, inside: false, over: null }; return; }
     if (st.scrapSel) set({ scrapSel: null });
     if (!insideArtboard(d.x, d.y)) { const f = frameAt(d.x, d.y); if (f) { frameHover.current = null; if (f.kind === 'add' || get().project?.kind !== 'design') { mode.current = { kind: 'idle' }; void openFrame(f); } else mode.current = { kind: 'frame', id: f.id, sx: d.x, sy: d.y, moved: false }; return; } }
-    const n = hit(d.x, d.y, e.metaKey || e.ctrlKey);
+    const n = hit(d.x, d.y, e.metaKey || e.ctrlKey, true);
     if (n) {
       let ids = st.selection;
       if (e.shiftKey) { A.toggleSelect(n.id); ids = get().selection; }
       else if (!st.selection.includes(n.id)) { A.select([n.id]); ids = [n.id]; }
-      mode.current = { kind: 'move', sx: d.x, sy: d.y, base: docOf(), ids: ids.slice(), moved: false };
+      const base = docOf(); const free = ids.filter((id) => !ops.isLockedDeep(base, id));
+      if (!free.length) { mode.current = { kind: 'idle' }; if (ids.length) toast('Đã khoá — bấm 🔒 Mở khoá để di chuyển.', 'info'); return; }
+      mode.current = { kind: 'move', sx: d.x, sy: d.y, base, ids: free, moved: false };
     } else {
       if (!e.shiftKey) { A.clearSelection(); }
       if (e.pointerType === 'touch') { mode.current = { kind: 'pan', sx: p.x, sy: p.y, px: st.pan.x, py: st.pan.y }; return; } // a finger on empty space pans
@@ -389,9 +423,9 @@ export function CanvasView() {
         const fr = hIdx < 0 && !insideArtboard(d.x, d.y) && !hitScrap(d.x, d.y) ? frameAt(d.x, d.y) : null;
         if ((fr?.id ?? null) !== frameHover.current) { frameHover.current = fr?.id ?? null; set({}); }
         wrap.current!.style.cursor = onRotHandle(d.x, d.y) ? 'grab' : hIdx >= 0 ? CURSORS[hIdx] : hitScrap(d.x, d.y) ? 'grab' : fr ? 'pointer' : '';
-        const n = hit(d.x, d.y, e.metaKey || e.ctrlKey);
+        const n = hit(d.x, d.y, e.metaKey || e.ctrlKey, true);
         const hv = n ? n.id : null;
-        if (hv !== st.hover) set({ hover: hv });
+        if (hv !== st.hover || e.altKey !== altDown.current) { altDown.current = e.altKey; set({ hover: hv }); }
       }
       return;
     }
@@ -529,8 +563,8 @@ export function CanvasView() {
   };
 
   useEffect(() => {
-    const kd = (e: KeyboardEvent) => { if (e.code === 'Space' && !isTyping(e)) { space.current = true; wrap.current?.classList.add('tool-hand'); } };
-    const ku = (e: KeyboardEvent) => { if (e.code === 'Space') { space.current = false; if (get().tool !== 'hand') wrap.current?.classList.remove('tool-hand'); } };
+    const kd = (e: KeyboardEvent) => { if (e.key === 'Alt' && !altDown.current && get().selection.length) { altDown.current = true; set({}); } if (e.code === 'Space' && !isTyping(e)) { space.current = true; wrap.current?.classList.add('tool-hand'); } };
+    const ku = (e: KeyboardEvent) => { if (e.key === 'Alt' && altDown.current) { altDown.current = false; set({}); } if (e.code === 'Space') { space.current = false; if (get().tool !== 'hand') wrap.current?.classList.remove('tool-hand'); } };
     window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
     return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
   }, []);
@@ -597,6 +631,25 @@ export function CanvasView() {
           <Btn xs kind="primary" onClick={() => set({ cropping: null })}>Xong</Btn>
         </div>
       ); })()}
+      {(() => { // Canva-style bar over the selection: group, ungroup, lock, duplicate, delete
+        const mv = mode.current; if (!s.selection.length || altDown.current || s.cropping || s.cutting || s.editingText || (mv.kind === 'move' && mv.moved) || mv.kind === 'resize' || mv.kind === 'rotate') return null;
+        const sb = ops.selectionBounds(doc, s.selection); if (!sb) return null;
+        const one = s.selection.length === 1 ? ops.findNode(doc, s.selection[0]) : null;
+        const locked = s.selection.some((id) => ops.findNode(doc, id)?.locked), lockedIn = !locked && s.selection.some((id) => ops.isLockedDeep(doc, id));
+        const top = s.pan.y + sb.y * s.zoom - 46; const below = top < 6;
+        return (
+          <div class="crop-bar sel-bar" style={{ left: s.pan.x + (sb.x + sb.w / 2) * s.zoom, top: below ? s.pan.y + (sb.y + sb.h) * s.zoom + 30 : top }} onPointerDown={(e) => e.stopPropagation()}>
+            {s.selection.length > 1 && <Btn xs icon="group" onClick={() => A.groupSelection()} title="Gộp thành một nhóm (⌘G): kéo cả nhóm cùng lúc">Nhóm</Btn>}
+            {one?.type === 'group' && <Btn xs icon="group" onClick={() => A.ungroupSelection()} title="Bỏ nhóm (⇧⌘G)">Bỏ nhóm</Btn>}
+            {one?.type === 'group' && !one.locked && <Btn xs onClick={() => { const inner = one.children[one.children.length - 1]; set({ enteredGroup: one.id, selection: inner ? [inner.id] : [one.id] }); }} title="Sửa từng phần trong nhóm (hoặc bấm đúp)">Sửa bên trong</Btn>}
+            {!lockedIn && <Btn xs icon={locked ? 'unlock' : 'lock'} on={locked} onClick={() => A.toggleLockSelection()} title="Khoá / mở khoá (⇧⌘L)">{locked ? 'Mở khoá' : 'Khoá'}</Btn>}
+            {lockedIn && <span class="small muted" style={{ padding: '0 6px' }}>🔒 Nhóm ngoài đang khoá</span>}
+            {!locked && !lockedIn && <Btn xs icon="copy" onClick={() => A.duplicateSelection()} title="Nhân bản (⌘D)" />}
+            {!locked && !lockedIn && <Btn xs icon="trash" onClick={() => A.deleteSelection()} title="Xoá (Delete)" />}
+            <span class="small muted" style={{ padding: '0 4px' }} title="Giữ Alt để đo khoảng cách tới các phần xung quanh hoặc tới phần đang trỏ chuột">Alt: đo</span>
+          </div>
+        );
+      })()}
       {ctxMenu && <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)} />}
       {s.busy && <div class="busy-overlay"><div class="box"><div class="row"><Icon name="bolt" style={{ color: 'var(--neon)' }} /><b class="grow">{s.busy.label}</b><span class="mono dim small">{s.busy.total ? `${s.busy.done}/${s.busy.total}` : ''}</span></div><div class="progress"><i class={s.busy.total ? '' : 'indet'} style={{ width: s.busy.total ? `${Math.round((s.busy.done / s.busy.total) * 100)}%` : '30%' }} /></div></div></div>}
     </div>
@@ -630,7 +683,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
       {item('Lên trên cùng', '⌥⌘]', () => A.reorderSelection('top'), !has)}
       {item('Xuống dưới cùng', '⌥⌘[', () => A.reorderSelection('bottom'), !has)}
       <hr />
-      {item(n && n.locked ? 'Mở khoá' : 'Khoá', '⇧⌘L', () => st.selection.forEach(A.toggleLocked), !has)}
+      {item(n && n.locked ? 'Mở khoá' : 'Khoá', '⇧⌘L', A.toggleLockSelection, !has)}
       {item(n && !n.visible ? 'Hiện' : 'Ẩn', '⇧⌘H', () => st.selection.forEach(A.toggleVisible), !has)}
     </div>
   );
