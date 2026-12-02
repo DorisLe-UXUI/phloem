@@ -131,6 +131,7 @@ function TopBar() {
         {p.kind === 'design' ? <div class="variant"><button class="on" title="Khổ thiết kế. Đổi cỡ thần kỳ ở tab Xuất ảnh."><Icon name="fit" size={13} />{p.size?.label || 'Thiết kế'}<span class="k">{p.desktop.width}×{p.desktop.height}</span></button></div> : <div class="variant">
           <button class={s.variant === 'desktop' ? 'on' : ''} onClick={() => A.setVariant('desktop')}><Icon name="desktop" size={13} />Desktop<span class="k">{p.desktop.width}</span></button>
           {p.mobile ? <button class={s.variant === 'mobile' ? 'on' : ''} onClick={() => A.setVariant('mobile')} title="Bản mobile 375px — tự cập nhật theo bản Desktop mỗi khi Desktop được sửa"><Icon name="mobile" size={13} />Mobile<span class="k">{p.mobile.width}</span></button> : <button title="Tạo bản mobile 375px" onClick={() => A.createMobileVariant()}><Icon name="plus" size={13} />Mobile</button>}
+          {p.mobile && s.variant === 'mobile' && <button title="Bỏ các chỉnh riêng ở bản Mobile và dựng lại theo bản Desktop" onClick={() => A.resyncMobile()}>↻ Theo Desktop</button>}
         </div>}
       </div>
       <div class="r">
