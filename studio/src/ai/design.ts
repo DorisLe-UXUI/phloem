@@ -165,7 +165,7 @@ async function brandType(inp: GenInput, lang: 'vi' | 'en'): Promise<BrandType> {
   const viOk = (g: string) => lang !== 'vi' || FONTS.some((x) => x.family === g && x.vi) || !!fontCatalogSync()?.some((x) => x.f === g && x.v);
   const first = async (xs: string[]) => { for (const x of xs.slice(0, 4)) { const g = await googleHas(x).catch(() => null); if (g && viOk(g)) return g; } return undefined; };
   // brand faces that are not on Google Fonts, with the Google family that reads the same (picked by eye with the team)
-  const LOOKALIKE: [RegExp, string][] = [[/^gliker/i, 'Lilita One']];
+  const LOOKALIKE: [RegExp, string][] = [[/^gliker/i, 'Lilita One'], [/^livermore/i, 'Yellowtail'], [/^el ?camino/i, 'Rye']];
   const alike = (xs: string[]) => xs.map((x) => LOOKALIKE.find(([re]) => re.test(x.trim()))?.[1]).find((g): g is string => !!g && viOk(g));
   // the brand's own files uploaded in Phloem win: "Gliker" in the CSS matches an uploaded "Gliker Bold Condensed"
   const up = uploadedFonts().map((u) => u.family);
