@@ -114,6 +114,18 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
   const [letters, setLetters] = useState<ColdLetter[]>([]);
   const cold = form.goal === 'cold';
   useEffect(() => { setHouse(undefined); void houseStyleOf(clientId, form.language === 'en' ? 'en' : 'vi', s.project?.id).then(setHouse).catch(() => setHouse(null)); }, [clientId]);
+  // a client with a brand kit: its logo and kit pictures are picked for the AI straight away (untick any you don't want)
+  useEffect(() => {
+    if (!clientId) return;
+    const kit = assets.all().filter((a) => a.client === clientId && a.src?.kit);
+    if (!kit.length) return;
+    const of = (k: string, n: number) => kit.filter((a) => a.src?.kit === k).slice(0, n).map((a) => a.id);
+    const logos = kit.filter((a) => a.src?.kit === 'logo');
+    const main = logos.find((a) => /primary|full ?colou?r|fullcolorlogo/i.test(a.name) && /png|svg/i.test(a.mime)) || logos[0];
+    const light = logos.find((a) => /cream|white/i.test(a.name));
+    const cname = s.clients.find((c) => c.id === clientId)?.name || '';
+    upd((f) => ({ brandName: f.brandName || cname, logoAssetId: f.logoAssetId ?? main?.id ?? null, logoLightAssetId: f.logoAssetId ? f.logoLightAssetId ?? null : light?.id ?? null, imageIds: [...new Set([...f.imageIds, ...of('product', 12), ...of('photo', 8), ...of('element', 8), ...of('badge', 2)])] }));
+  }, [clientId]);
   const [, bump] = useState(0);
   const file = useRef<HTMLInputElement>(null);
   const logoFile = useRef<HTMLInputElement>(null);

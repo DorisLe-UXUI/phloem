@@ -231,7 +231,7 @@ export interface Asset {
   /** ISO time it was added. */
   at?: string;
 }
-export interface AssetSrc { kind: 'web' | 'upload' | 'paste' | 'ai' | 'catalog' | 'logo' | 'graphic' | 'stock' | 'reference'; host?: string; url?: string; page?: string; /** Licence / credit line for stock photos (Openverse). */ credit?: string }
+export interface AssetSrc { kind: 'web' | 'upload' | 'paste' | 'ai' | 'catalog' | 'logo' | 'graphic' | 'stock' | 'reference'; host?: string; url?: string; page?: string; /** Licence / credit line for stock photos (Openverse). */ credit?: string; /** Brand-kit group of a client asset (logo, product, element, badge, photo, email = one of their past emails). */ kit?: 'logo' | 'product' | 'element' | 'badge' | 'photo' | 'email' }
 
 export const DEFAULT_BRAND: Brand = {
   primary: '#0F3D2E',

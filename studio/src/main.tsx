@@ -50,6 +50,8 @@ import { finalizeSlices } from '../../src/ui/imageops';
 import { exportProject, previewHtml } from './pipeline/exportFlow';
 import { explainLive } from './pipeline/liveText';
 import { devGmail, gmailAccounts, setActiveGmail } from './pipeline/mailSend';
+import { importKit } from './mkt/brandKit';
+import { saveClient, putItem, listItems } from './mkt/data';
 (window as unknown as { __phloemExportThumbs?: (base?: string) => Promise<string[]> }).__phloemExportThumbs = async (base = '') => {
   const out: string[] = [];
   for (const t of TEMPLATES) {
@@ -139,6 +141,8 @@ window.addEventListener('online', () => { void A.syncNow().catch(() => { /* repo
   get, set, A, assets,
   /** past-email reference reader (AI 'Mail cũ' box) */
   outlineEmail, readEmail, googleHas, measureEmail, wireframe, htmlFromEmailFile,
+  /** client brand kit loader (logos, products, elements, past emails, fonts) */
+  kit: { importKit, saveClient, putItem, listItems },
   /** fake connected Google accounts (localhost only) for send-loop checks */
   gmail: { add: devGmail, accounts: gmailAccounts, setActive: setActiveGmail },
   /** The open project's email HTML as sent (slices as object URLs) + the export plan, for live-text / slice checks. */

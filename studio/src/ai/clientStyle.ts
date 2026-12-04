@@ -6,6 +6,9 @@ import { FONTS } from '../model/types';
 import { get } from '../store';
 import { db } from '../storage/idb';
 import type { AiImage } from './client';
+import { assets } from '../storage/assets';
+import { isUploadedFont, uploadedFonts } from '../render/fonts';
+import { shotPieces } from './mailRef';
 
 export interface HouseStyle {
   clientId: string; name: string;
@@ -20,7 +23,7 @@ export interface HouseStyle {
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const okFont = (f: string | undefined, lang: 'vi' | 'en') => { const hit = FONTS.find((x) => x.family.toLowerCase() === String(f || '').trim().toLowerCase() && (lang !== 'vi' || x.vi)); return hit?.family; };
+const okFont = (f: string | undefined, lang: 'vi' | 'en') => { if (f && isUploadedFont(f)) return uploadedFonts().find((u) => u.family.toLowerCase() === f.trim().toLowerCase())?.family; const hit = FONTS.find((x) => x.family.toLowerCase() === String(f || '').trim().toLowerCase() && (lang !== 'vi' || x.vi)); return hit?.family; };
 const list = (xs: unknown, n = 6) => (Array.isArray(xs) ? xs.map(String).map((x) => x.trim()).filter(Boolean).slice(0, n) : []);
 function imageOf(dataUrl: string | undefined, name: string): AiImage | null {
   const m = /^data:(image\/(jpeg|png|webp));base64,(.+)$/.exec(dataUrl || '');
@@ -59,6 +62,17 @@ export async function houseStyleOf(clientId: string | null | undefined, lang: 'v
     const eb = (b.emailBrand || {}) as { shape?: Record<string, unknown> };
     if (eb.shape && typeof eb.shape === 'object') L.push(`Website design DNA: ${JSON.stringify(eb.shape).slice(0, 300)}`);
   }
+  // the client's brand kit in the library (their own logos, product shots, brand elements, badges, past emails)
+  const kit = assets.all().filter((a) => a.client === clientId && a.src?.kit);
+  const kitOf = (k: string) => kit.filter((a) => a.src?.kit === k);
+  if (kit.length) {
+    const names = (k: string, n = 40) => kitOf(k).slice(0, n).map((a) => a.name.replace(/\.[a-z0-9]+$/i, '')).join(', ');
+    L.push(`BRAND KIT (the client's own files, in the image library): ${['logo', 'product', 'element', 'badge', 'photo'].map((k) => kitOf(k).length ? `${k}s: ${names(k)}` : '').filter(Boolean).join(' · ')}. Build the email ONLY from these real files (their logo, real product renders, their decorative elements and badges, their lifestyle photos): never invent a substitute for something the kit has.`);
+  }
+  const shots = kitOf('email').sort((a, b2) => a.name.localeCompare(b2.name));
+  const refImgs: AiImage[] = [];
+  for (const a of shots.slice(-3)) { const bl = await assets.blob(a.id).catch(() => undefined); if (!bl) continue; try { refImgs.push(...(await shotPieces(bl, `house-email-${refImgs.length + 1}`)).slice(0, 3)); } catch { /* unreadable */ } }
+  if (refImgs.length) L.push(`THE CLIENT'S OWN EMAIL DESIGN (${shots.length} past emails in the kit; the latest are attached as images named house-email-N): copy that design 100% — the same section order and rhythm, header/logo bar, headline lettering (their brand font, size, case, colour), decorative devices (dividers, dots, scallops, badges, banners), button shape, photo and product treatment, footer. Only the words and pictures change.`);
   if (notes) L.push(`House style learned from the client's own posts: ${notes.slice(0, 900)}`);
   // the client's recent emails: what they looked like, so this one sits with them
   const metas = s.projects.filter((p) => p.clientId === clientId && p.id !== skipProject && (p.kind ?? 'email') === 'email' && !p.template).sort((a, b2) => String(b2.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 4);
@@ -70,8 +84,8 @@ export async function houseStyleOf(clientId: string | null | undefined, lang: 'v
     if (images.length < 2) { const im = imageOf(m.thumb || p.thumb, `past-email-${images.length + 1}.jpg`); if (im) images.push(im); }
   }
   if (past.length) L.push(`The client's recent emails (keep the family resemblance: type pairing, colour roles, header/logo and footer treatment, button shape, photo style; do NOT repeat their hero idea):\n${past.join('\n')}${images.length ? `\n(The first ${images.length} are attached as screenshots named past-email-N.)` : ''}`);
-  if (!b && !notes && !past.length) return { clientId, name: client.name, text: L.join('\n'), images: [], fonts, hasBook: false, pastEmails: 0 };
-  return { clientId, name: client.name, text: L.join('\n'), images, fonts, primary, accent, hasBook: !!b, pastEmails: past.length };
+  if (!b && !notes && !past.length && !kit.length) return { clientId, name: client.name, text: L.join('\n'), images: [], fonts, hasBook: false, pastEmails: 0 };
+  return { clientId, name: client.name, text: L.join('\n'), images: [...refImgs, ...images].slice(0, 8), fonts, primary, accent, hasBook: !!b, pastEmails: past.length + shots.length };
 }
 
 /** The prompt block every AI step gets when a client's house style is known. */

@@ -103,7 +103,7 @@ export function familyFromFile(name: string): string {
 }
 async function register(family: string, blob: Blob, file: string): Promise<void> {
   const buf = await blob.arrayBuffer();
-  const face = new FontFace(family, buf);
+  const face = new FontFace(family, buf, { weight: '1 1000' }); // one file = one look: any weight draws it as designed, never faux-bold
   await face.load();
   document.fonts.add(face);
   uploaded.set(family.toLowerCase(), { family, url: URL.createObjectURL(blob), file });
