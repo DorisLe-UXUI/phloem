@@ -1,4 +1,5 @@
 // "Dựng bằng AI": images + copy in, three rendered variants out, pick one.
+import { brandBookOf } from '../mkt/kit';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BRAND_PRESETS, DEFAULT_BRAND, uid, type Brand, type Project } from '../model/types';
 import { renderToCanvas, thumbnail } from '../render/renderer';
@@ -121,8 +122,12 @@ export function AiModal({ onClose: close0 }: { onClose: () => void }) {
     if (!kit.length) return;
     const of = (k: string, n: number) => kit.filter((a) => a.src?.kit === k).slice(0, n).map((a) => a.id);
     const logos = kit.filter((a) => a.src?.kit === 'logo');
-    const main = logos.find((a) => /primary|full ?colou?r|fullcolorlogo/i.test(a.name) && /png|svg/i.test(a.mime)) || logos[0];
-    const light = logos.find((a) => /cream|white/i.test(a.name));
+    const book = brandBookOf(clientId);
+    const byId = (id?: string) => (id ? logos.find((a) => a.id === id) : undefined);
+    // the brand book says which file is the logo; otherwise guess by name (a "mark" or "scallop" file is a graphic, not the logo)
+    const isLogo = (a: { name: string }) => /logo/i.test(a.name) && !/tag|stacked/i.test(a.name);
+    const main = byId(book?.logo?.main) || logos.find((a) => isLogo(a) && /square|primary|full ?colou?r/i.test(a.name)) || logos.find(isLogo) || logos[0];
+    const light = byId(book?.logo?.light) || logos.find((a) => isLogo(a) && /cream|white/i.test(a.name));
     const cname = s.clients.find((c) => c.id === clientId)?.name || '';
     upd((f) => ({ brandName: f.brandName || cname, logoAssetId: f.logoAssetId ?? main?.id ?? null, logoLightAssetId: f.logoAssetId ? f.logoLightAssetId ?? null : light?.id ?? null, imageIds: [...new Set([...f.imageIds, ...of('product', 17), ...of('element', 6), ...of('photo', 5), ...of('badge', 2)])] }));
   }, [clientId]);
