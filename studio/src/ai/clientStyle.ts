@@ -85,7 +85,7 @@ export async function houseStyleOf(clientId: string | null | undefined, lang: 'v
   }
   if (past.length) L.push(`The client's recent emails (keep the family resemblance: type pairing, colour roles, header/logo and footer treatment, button shape, photo style; do NOT repeat their hero idea):\n${past.join('\n')}${images.length ? `\n(The first ${images.length} are attached as screenshots named past-email-N.)` : ''}`);
   if (!b && !notes && !past.length && !kit.length) return { clientId, name: client.name, text: L.join('\n'), images: [], fonts, hasBook: false, pastEmails: 0 };
-  return { clientId, name: client.name, text: L.join('\n'), images: [...refImgs, ...images].slice(0, 8), fonts, primary, accent, hasBook: !!b, pastEmails: past.length + shots.length };
+  return { clientId, name: client.name, text: L.join('\n'), images: (refImgs.length ? refImgs : images).slice(0, 9) /* the client's real emails beat our earlier drafts */, fonts, primary, accent, hasBook: !!b, pastEmails: past.length + shots.length };
 }
 
 /** The prompt block every AI step gets when a client's house style is known. */
